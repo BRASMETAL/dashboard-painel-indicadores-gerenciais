@@ -95,6 +95,7 @@
   .an-kpis{display:flex;gap:26px;flex-wrap:wrap;margin:6px 0 14px;}
   .an-kpis div{display:flex;flex-direction:column;} .an-kpis b{font-size:26px;line-height:1.1;} .an-kpis span{font-size:11px;color:var(--ink-dim);}
   .an-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;} .an-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+  .conv-btn{background:var(--panel2,#161f30);color:var(--ink-dim);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:11px;cursor:pointer;} .conv-btn.on{color:var(--ink);border-color:var(--blue,#6a9bff);}
   .an-col h4{margin:0 0 6px;font-size:12px;} .an-col ul,.an-col ol{margin:0;padding-left:18px;font-size:12px;line-height:1.5;} .an-col li{margin-bottom:5px;}
   .an-tab{width:100%;border-collapse:collapse;font-size:12px;} .an-tab th{color:var(--ink-dim);font-size:11px;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);} .an-tab th:first-child{text-align:left;} .an-tab td{padding:6px 8px;border-bottom:1px solid var(--line);font-family:var(--mono);}
   .an-tab td:first-child{font-family:inherit;}
@@ -358,18 +359,21 @@
   <div class="panel">
     <h2>Taxa de conversão — linha leve e linha pesada</h2>
     <div class="desc">Linha leve: contratos fechados da linha leve ÷ oportunidades recebidas. Linha pesada: contratos fechados da linha pesada ÷ propostas da linha pesada. Por mês; as duas respeitam os filtros de loja e vendedor. Meses em que as propostas pesadas são menores que os contratos (ou inexistentes) ficam sem ponto na linha pesada. Os contratos pesados são sempre creditados ao Guarapari; por isso, com filtro de loja, a linha pesada só aparece para Guarapari.</div>
-    <div class="chart-wrap" id="chartConversao"></div>
-  </div>
-  <div class="panel" id="panelConvSemanal">
-    <h2>Conversão semanal por vendedor</h2>
-    <div class="desc">Semana a semana, a partir da planilha. Linha leve: contratos fechados ÷ oportunidades recebidas. Linha pesada: contratos fechados ÷ propostas da linha pesada. Respeita os filtros de mês, loja, vendedor e semana. Semanas sem base (oportunidades ou propostas = 0) ficam sem ponto.</div>
-    <div id="notaConvSemanal" style="font-size:11px;color:var(--amber);margin-bottom:6px;"></div>
-    <div class="chart-wrap" id="chartConvSemanalLeve"></div>
-    <div class="chart-wrap" id="chartConvSemanalPesada" style="margin-top:10px;"></div>
-    <table id="tableConvSemanal" style="margin-top:12px;">
-      <thead><tr id="theadConvSemanal"><th style="text-align:left;">Vendedor</th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <div class="conv-modo" style="display:flex;gap:6px;margin:4px 0 10px;">
+      <button type="button" class="conv-btn on" data-modo="mensal">Mensal</button>
+      <button type="button" class="conv-btn" data-modo="semanal">Semana a semana por vendedor</button>
+    </div>
+    <div id="convMensalWrap"><div class="chart-wrap" id="chartConversao"></div></div>
+    <div id="convSemanalWrap" style="display:none;">
+      <div class="desc" style="margin:0 0 6px;">Semanas do mês selecionado. Linha leve: contratos ÷ oportunidades recebidas; linha pesada: contratos ÷ propostas da linha pesada. Respeita os filtros de loja, vendedor e semana.</div>
+      <div id="notaConvSemanal" style="font-size:11px;color:var(--amber);margin-bottom:6px;"></div>
+      <div class="chart-wrap" id="chartConvSemanalLeve"></div>
+      <div class="chart-wrap" id="chartConvSemanalPesada" style="margin-top:10px;"></div>
+      <table id="tableConvSemanal" style="margin-top:12px;">
+        <thead><tr id="theadConvSemanal"><th style="text-align:left;">Vendedor</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </div>
   <div class="panel" id="panelMotivos">
     <h2>Motivos de perda das oportunidades <span class="badge forecast">Homio · ao vivo</span></h2>
@@ -483,6 +487,16 @@
       <div class="chart-wrap" id="chartManutReal"></div>
     </div>
   </div>
+  <div class="panel" id="panelCorretivasSemanal">
+    <h2>Manutenções corretivas — semana a semana</h2>
+    <div class="desc">Complementa a visão mensal acima: corretivas abertas em cada semana do mês selecionado, por loja, com a diferença em relação à semana anterior e à média semanal do mês anterior (vermelho = mais corretivas; verde = menos). Respeita os filtros de loja e semana (com semana escolhida, a comparação usa a semana anterior completa).</div>
+    <div class="chart-wrap" id="chartCorretivasSemanal" style="margin-bottom:12px;"></div>
+    <div style="overflow-x:auto;"><table id="tableCorretivasSemanal">
+      <thead><tr id="theadCorretivasSemanal"></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="desc" id="notaCorretivasSemanal" style="margin-top:8px;"></div>
+  </div>
   <div class="panel">
     <h2>Resultado semanal por loja</h2>
     <div class="desc">Mês selecionado no filtro acima — OS abertas e manutenções corretivas, semana a semana, por loja.</div>
@@ -538,6 +552,7 @@ let CONTRACTS_META = _D0.CONTRACTS_META;
 let WEEKLY_INADIMPLENCIA = _D0.WEEKLY_INADIMPLENCIA;
 let SELLERS = _D0.SELLERS;
 let SELLERS_WEEKLY = _D0.SELLERS_WEEKLY;
+let COM_WEEKLY = {};
 
 const unitColors = {
   Serra:"#6a9bff", "Vila Velha":"#4fd399", "Guarapari (leve)":"#f0b45e", "Guarapari (pesada)":"#d68bff",
@@ -1358,6 +1373,32 @@ function comboBarLineChart(containerId, categories, bars, line, opts){
   drawLegend(container, [...bars, line]);
 }
 
+// Filtro de semana nos gráficos mensais do Comercial: o eixo continua em meses, mas o mês selecionado
+// passa a mostrar só a semana escolhida (os demais meses seguem completos).
+function comSemanaOverride(){
+  if(!selectedWeek) return null;
+  const mi = parseInt(sel.value,10), m = MONTHS[mi]; if(isNaN(mi) || !m) return null;
+  const pick = (arr, f)=>{ const w = (arr||[]).find(x=>weekKey(x.label)===selectedWeek); return w && w[f]!=null ? w[f] : 0; };
+  const lojas = opStoresForFilter(), cw = (COM_WEEKLY||{})[m] || {};
+  const sw = selectedSeller ? (((SELLERS_WEEKLY||{})[m]||{})[selectedSeller] || {leve:[],pesada:[]}) : null;
+  const somaLojas = (obj)=> lojas.reduce((a,st)=> a + pick((obj||{})[st], 'value'), 0);
+  const ach = (st,k)=> pick((((CONTRACTS_ACHIEVED[st]||{})[m])||{})[k], 'value');
+  const cnt = (st,k)=> pick((((CONTRACTS_COUNT[st]||{})[m])||{})[k], 'value');
+  const r = {mi, label: m + ' (' + ((filterSemana.options[filterSemana.selectedIndex]||{}).text||'').replace(/\s*A\s*/i,'–') + ')'};
+  if(sw){
+    r.oport = pick(sw.leve,'oport'); r.cadastros = pick(sw.leve,'cadastros');
+    r.contrLeve = pick(sw.leve,'count'); r.valLeve = pick(sw.leve,'value');
+    r.contrPes = pick(sw.pesada,'count'); r.valPes = pick(sw.pesada,'value'); r.propPes = pick(sw.pesada,'propostas');
+  } else {
+    r.oport = somaLojas(cw.oport); r.cadastros = somaLojas(cw.cadastros);
+    r.contrLeve = lojas.reduce((a,st)=>a+cnt(st,'leve'),0); r.valLeve = lojas.reduce((a,st)=>a+ach(st,'leve'),0);
+    r.contrPes = lojas.reduce((a,st)=>a+cnt(st,'pesada'),0); r.valPes = lojas.reduce((a,st)=>a+ach(st,'pesada'),0);
+    r.propPes = Object.values((SELLERS_WEEKLY||{})[m]||{}).reduce((a,v)=> a + pick(v.pesada,'propostas'), 0);
+  }
+  r.lig = selectedStore ? somaLojas(cw.ligacoes) : ['Guarapari','Serra','Vila Velha'].reduce((a,st)=>a+pick((cw.ligacoes||{})[st],'value'),0);
+  return r;
+}
+
 function renderComCharts(){
   const COM_STORES_F = opStoresForFilter();
   let oportSerie, ligacoesSerie, cadastrosSerie;
@@ -1379,9 +1420,13 @@ function renderComCharts(){
   } else {
     ligacoesSerie = COM.ligacoes;
   }
+  const OV = comSemanaOverride();
+  const CATS = MONTHS.slice(); if(OV) CATS[OV.mi] = OV.label;
+  if(OV){ oportSerie = oportSerie.slice(); cadastrosSerie = cadastrosSerie.slice(); ligacoesSerie = ligacoesSerie.slice();
+    oportSerie[OV.mi] = OV.oport; cadastrosSerie[OV.mi] = OV.cadastros; ligacoesSerie[OV.mi] = OV.lig; }
   const funilSufixo = selectedSeller ? (' — '+selectedSeller) : (selectedStore ? (' — '+selectedStore) : '');
   const ligacoesSufixo = selectedStore ? (' — '+selectedStore) : '';
-  lineChart('chartFunilCriadas', MONTHS, [
+  lineChart('chartFunilCriadas', CATS, [
     {name:'Cadastros'+funilSufixo, color:'#4fd399', values: cadastrosSerie},
     {name:'Oportunidades recebidas'+funilSufixo, color:'#f0b45e', values: oportSerie},
     {name:'Ligações recebidas'+ligacoesSufixo, color:'#6a9bff', values: ligacoesSerie}
@@ -1411,9 +1456,14 @@ function renderComCharts(){
     });
   }
 
+  if(OV){
+    [contratosLeveMensal, valorLeveMensal, contratosPesadaMensal, valorPesadaMensal] = [contratosLeveMensal, valorLeveMensal, contratosPesadaMensal, valorPesadaMensal].map(a=>Array.isArray(a)?a.slice():a);
+    contratosLeveMensal[OV.mi] = OV.contrLeve; valorLeveMensal[OV.mi] = OV.valLeve;
+    contratosPesadaMensal[OV.mi] = OV.contrPes; valorPesadaMensal[OV.mi] = OV.valPes;
+  }
   const filtroSufixo = selectedSeller ? (' — ' + selectedSeller) : (selectedStore ? (' — ' + selectedStore) : '');
   const ticketMedio = MONTHS.map((_,i)=> contratosLeveMensal[i]>0 ? valorLeveMensal[i]/contratosLeveMensal[i] : null);
-  comboBarLineChart('chartContratos', MONTHS,
+  comboBarLineChart('chartContratos', CATS,
     [
       {name:'Contratos fechados (nº)'+filtroSufixo, color:'#6a9bff', values: contratosLeveMensal, axis:'left', fmt:fmtInt, shortFmt:fmtInt},
       {name:'Valor total', color:'#f0b45e', values: valorLeveMensal, axis:'right', fmt:fmtR$, shortFmt:fmtR$k}
@@ -1424,7 +1474,7 @@ function renderComCharts(){
 
   // mesmo gráfico, agora para linha pesada
   const ticketMedioPesada = MONTHS.map((_,i)=> contratosPesadaMensal[i]>0 ? valorPesadaMensal[i]/contratosPesadaMensal[i] : null);
-  comboBarLineChart('chartContratosPesada', MONTHS,
+  comboBarLineChart('chartContratosPesada', CATS,
     [
       {name:'Contratos fechados (nº)'+filtroSufixo, color:'#6a9bff', values: contratosPesadaMensal, axis:'left', fmt:fmtInt, shortFmt:fmtInt},
       {name:'Valor total', color:'#f0b45e', values: valorPesadaMensal, axis:'right', fmt:fmtR$, shortFmt:fmtR$k}
@@ -1453,8 +1503,10 @@ function renderComCharts(){
       return s + sem.reduce((s2,w)=>s2+(w.value||0),0);
     }, 0);
   });
+  if(OV && !(selectedStore && selectedStore !== 'Guarapari')) propsPesada[OV.mi] = OV.propPes;
+  else if(OV) propsPesada[OV.mi] = null;
   const convPesada = MONTHS.map((_,i)=> (propsPesada[i]>0 && propsPesada[i]>=contratosPesadaMensal[i]) ? contratosPesadaMensal[i]/propsPesada[i]*100 : null);
-  lineChart('chartConversao', MONTHS, [
+  lineChart('chartConversao', CATS, [
     {name:'Linha leve (contratos ÷ oportunidades)'+funilSufixo, color:'#4fd399', values: conv},
     {name:'Linha pesada (contratos ÷ propostas)'+funilSufixo, color:'#d68bff', values: convPesada}
   ], {fmt:v=>v.toFixed(1)+'%', max:100, showLabels:true, w:1000, h:280});
@@ -1505,7 +1557,16 @@ function hBarStackedChart(containerId, categories, series, opts){
 }
 
 const SELLER_PALETTE = ['#4fd399','#6a9bff','#f0b45e','#d68bff','#ff7a8a','#5fd6e6','#c3e66a','#ffa56a'];
+let convModo = 'mensal';
+function aplicarConvModo(){
+  const sem = convModo === 'semanal';
+  const a = document.getElementById('convMensalWrap'), b = document.getElementById('convSemanalWrap');
+  if(a) a.style.display = sem ? 'none' : ''; if(b) b.style.display = sem ? '' : 'none';
+  document.querySelectorAll('.conv-btn').forEach(x=>x.classList.toggle('on', x.dataset.modo === convModo));
+}
+document.addEventListener('click', e=>{ const bt = e.target.closest && e.target.closest('.conv-btn'); if(!bt) return; convModo = bt.dataset.modo; aplicarConvModo(); if(convModo==='semanal') renderConvSemanal(parseInt(sel.value,10)); });
 function renderConvSemanal(mi){
+  if(convModo !== 'semanal') return;
   const m = MONTHS[mi];
   const sw = (SELLERS_WEEKLY||{})[m] || {};
   let names = Object.keys(sw);
@@ -1854,6 +1915,57 @@ function renderWeeklyOp(mi){
     }).join('');
     return `<tr style="background:${li%2? '#141c2b':'#161f30'};"><td>${l}</td>${cellsHtml}</tr>`;
   }).join('');
+}
+
+function renderCorretivasSemanal(mi){
+  const m = MONTHS[mi], stores = opStoresForFilter();
+  const labels = [];
+  stores.forEach(st=>{ ((WEEKLY_OPERATIONAL[st]||{})[m]||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); }); });
+  labels.sort((a,b)=> weekStart(a)-weekStart(b));
+  const val = (st,l)=>{ const w = ((WEEKLY_OPERATIONAL[st]||{})[m]||[]).find(x=>x.label===l); return w && w.corretivas!=null ? w.corretivas : null; };
+  const tot = l=>{ let s=null; stores.forEach(st=>{ const v = val(st,l); if(v!=null) s=(s||0)+v; }); return s; };
+  // semanas já lançadas (a planilha deixa vazias as futuras)
+  const feitas = labels.filter(l=> tot(l)!=null);
+  const prevMes = mi>0 ? MONTHS[mi-1] : null;
+  let mediaAnt = null;
+  if(prevMes){
+    const ls = []; stores.forEach(st=>{ ((WEEKLY_OPERATIONAL[st]||{})[prevMes]||[]).forEach(w=>{ if(!ls.includes(w.label)) ls.push(w.label); }); });
+    const somas = ls.map(l=>{ let s=null; stores.forEach(st=>{ const w=((WEEKLY_OPERATIONAL[st]||{})[prevMes]||[]).find(x=>x.label===l); if(w && w.corretivas!=null) s=(s||0)+w.corretivas; }); return s; }).filter(x=>x!=null);
+    mediaAnt = somas.length ? somas.reduce((a,b)=>a+b,0)/somas.length : null;
+  }
+  const mostrar = labels.filter(l=> weekOk(l));
+  const head = document.getElementById('theadCorretivasSemanal');
+  head.innerHTML = '<th style="text-align:left;">Semana</th>' + stores.map(st=>`<th>${st}</th>`).join('') + (stores.length>1?'<th>Total</th>':'') + '<th>Δ vs. semana anterior</th><th>Δ % </th><th>Acumulado no mês</th><th>vs. média semanal de ' + (prevMes||'—') + '</th>';
+  const fmtD = d => d==null ? '—' : (d>0?'+':'') + fmtInt(d);
+  const cor = d => d==null || d===0 ? '' : (d>0 ? 'color:var(--red);' : 'color:var(--green);');
+  let acum = 0;
+  const acumPor = {}; labels.forEach(l=>{ const t = tot(l); if(t!=null) acum += t; acumPor[l] = acum; });
+  const rows = mostrar.map((l,li)=>{
+    const t = tot(l), idx = labels.indexOf(l);
+    let ant = null; for(let k=idx-1;k>=0;k--){ if(tot(labels[k])!=null){ ant = tot(labels[k]); break; } }
+    const d = (t!=null && ant!=null) ? t-ant : null, dp = (d!=null && ant>0) ? d/ant*100 : null;
+    const dm = (t!=null && mediaAnt!=null) ? t-mediaAnt : null;
+    const cells = stores.map(st=>`<td style="border-left:1px solid var(--line);">${val(st,l)!=null?fmtInt(val(st,l)):'—'}</td>`).join('');
+    return `<tr style="background:${li%2?'#141c2b':'#161f30'};"><td>${l}</td>${cells}${stores.length>1?`<td style="font-weight:600;">${t!=null?fmtInt(t):'—'}</td>`:''}`
+      + `<td style="${cor(d)}font-weight:600;">${fmtD(d)}</td><td style="${cor(dp)}">${dp==null?'—':(dp>0?'+':'')+dp.toFixed(0)+'%'}</td>`
+      + `<td>${t!=null?fmtInt(acumPor[l]):'—'}</td><td style="${cor(dm)}">${dm==null?'—':(dm>0?'+':'')+dm.toFixed(1).replace('.',',')}</td></tr>`;
+  }).join('');
+  document.querySelector('#tableCorretivasSemanal tbody').innerHTML = rows || '<tr><td colspan="9" style="text-align:center;color:var(--ink-dim);">Sem corretivas lançadas para o período.</td></tr>';
+  const cont = document.getElementById('chartCorretivasSemanal');
+  if(!mostrar.length || !feitas.length){ cont.innerHTML = '<div style="color:var(--ink-dim);font-size:12px;padding:16px 0;">Sem dados semanais de corretivas para o período selecionado.</div>'; }
+  else {
+    const series = stores.map(st=>({name:st, color:unitColors[st], values: mostrar.map(l=>val(st,l))}));
+    if(stores.length>1) series.push({name:'Total', color:'#f0715a', values: mostrar.map(l=>tot(l))});
+    if(mostrar.length>1 && mediaAnt!=null) series.push({name:'Média semanal de '+prevMes, color:'#f0b45e', dash:'4,3', values: mostrar.map(()=>mediaAnt)});
+    if(mostrar.length>1) lineChart('chartCorretivasSemanal', mostrar, series, {w:1000, h:240, fmt:v=>fmtInt(Math.round(v)), showLabels:stores.length===1});
+    else barChart('chartCorretivasSemanal', mostrar, series.filter(x=>!x.dash), {w:1000, h:240});
+  }
+  const t = feitas.map(tot), ult = t[t.length-1], pen = t.length>1 ? t[t.length-2] : null;
+  const media = t.length ? t.reduce((a,b)=>a+b,0)/t.length : null;
+  document.getElementById('notaCorretivasSemanal').textContent = feitas.length
+    ? 'Mês: ' + fmtInt(acum) + ' corretivas em ' + feitas.length + ' semana(s) lançada(s) (média ' + (media).toFixed(1).replace('.',',') + '/semana)'
+      + (pen!=null ? '; última semana ' + (ult-pen>0?'+':'') + fmtInt(ult-pen) + ' vs. a anterior' : '')
+      + (mediaAnt!=null ? '; média semanal de ' + prevMes + ': ' + mediaAnt.toFixed(1).replace('.',',') + '.' : '.') : '';
 }
 
 function renderMaint(){
@@ -2306,7 +2418,7 @@ function renderAll(){
   const mi = parseInt(sel.value);
   if(podeVer('financeiro')){ renderFinKPIs(mi); renderWeeklyRevenue(mi); renderInadimplencia(mi); }
   if(podeVer('comercial')){ renderComKPIs(mi); renderSellerRanking(mi); renderContractsWeekly(mi); try{ renderConvSemanal(mi); }catch(e){ console.error('Conversão semanal:', e); } }
-  if(podeVer('operacional')){ renderOpKPIs(mi); renderFleet(mi); renderManutReal(mi); renderWeeklyOp(mi); renderManutWeekly(mi); renderCorretivas(mi); }
+  if(podeVer('operacional')){ renderOpKPIs(mi); renderFleet(mi); renderManutReal(mi); renderCorretivasSemanal(mi); renderWeeklyOp(mi); renderManutWeekly(mi); renderCorretivas(mi); }
   if(podeVer('comercial')) renderHomio();
 }
 sel.addEventListener('change', ()=>{ populateWeekFilter(); updateFilterNote(); renderAll(); try{ renderAnalise(); }catch(e){ console.error('Análise:', e); } refreshFunil({}); });
@@ -2489,7 +2601,7 @@ function defaultDataShape(){
       propostasLeve: { Guarapari:[], Serra:[], "Vila Velha":[] },
       propostasPesada: { Guarapari:[], Serra:[], "Vila Velha":[] }
     },
-    SELLERS: {}, SELLERS_WEEKLY: {},
+    SELLERS: {}, SELLERS_WEEKLY: {}, COM_WEEKLY: {},
     CONTRACTS_ACHIEVED: { Guarapari:{}, Serra:{}, "Vila Velha":{} },
     CONTRACTS_COUNT: { Guarapari:{}, Serra:{}, "Vila Velha":{} },
     PROPOSTAS_COUNT: { Guarapari:{}, Serra:{}, "Vila Velha":{} },
@@ -2543,6 +2655,7 @@ function ensureShape(payload, defaults){
     propostasPesada: fillMissingStoreKeys(pCBS.propostasPesada, defaults.COM_BY_STORE.propostasPesada)
   };
   out.SELLERS = (p.SELLERS && typeof p.SELLERS==='object') ? p.SELLERS : defaults.SELLERS;
+  out.COM_WEEKLY = (p.COM_WEEKLY && typeof p.COM_WEEKLY==='object') ? p.COM_WEEKLY : {};
   out.SELLERS_WEEKLY = (p.SELLERS_WEEKLY && typeof p.SELLERS_WEEKLY==='object') ? p.SELLERS_WEEKLY : defaults.SELLERS_WEEKLY;
 
   out.CONTRACTS_ACHIEVED = fillMissingStoreKeys(p.CONTRACTS_ACHIEVED, defaults.CONTRACTS_ACHIEVED);
@@ -2597,6 +2710,7 @@ async function refreshDashboard(opts){
     COM_BY_STORE = data.COM_BY_STORE;
     SELLERS = data.SELLERS;
     SELLERS_WEEKLY = data.SELLERS_WEEKLY;
+    COM_WEEKLY = data.COM_WEEKLY || {};
     CONTRACTS_ACHIEVED = data.CONTRACTS_ACHIEVED;
     CONTRACTS_COUNT = data.CONTRACTS_COUNT;
     PROPOSTAS_COUNT = data.PROPOSTAS_COUNT;
