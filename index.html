@@ -187,6 +187,8 @@
   <div class="sf-title">Filtros</div>
   <label class="sf-label" for="monthSelect">Mês</label>
   <select id="monthSelect"></select>
+  <label class="sf-label" for="filterSemana">Semana</label>
+  <select id="filterSemana"><option value="">Todas as semanas</option></select>
   <label class="sf-label" for="filterLoja">Loja</label>
   <select id="filterLoja">
     <option value="">Todas as lojas</option>
@@ -306,6 +308,7 @@
   <div class="panel">
     <h2>Inadimplência semanal vs. meta financeira</h2>
     <div class="desc">Meta financeira semanal (mesma da planilha) comparada ao valor em inadimplência apurado na semana, por loja. Os valores de inadimplência da planilha parecem ser saldo acumulado, não só o gerado na semana — o crescimento ao longo dos meses é consistente com isso; vale confirmar a leitura antes de usar em decisão.</div>
+    <div id="notaInadimplencia" style="font-size:11px;color:var(--amber);margin-bottom:6px;"></div>
     <div class="chart-wrap" id="chartInadimplencia" style="margin-bottom:14px;"></div>
     <table id="tableInadimplencia">
       <thead><tr id="theadInadimplencia"><th style="text-align:left;">Semana</th></tr></thead>
@@ -357,6 +360,17 @@
     <div class="desc">Linha leve: contratos fechados da linha leve ÷ oportunidades recebidas. Linha pesada: contratos fechados da linha pesada ÷ propostas da linha pesada. Por mês; as duas respeitam os filtros de loja e vendedor. Meses em que as propostas pesadas são menores que os contratos (ou inexistentes) ficam sem ponto na linha pesada. Os contratos pesados são sempre creditados ao Guarapari; por isso, com filtro de loja, a linha pesada só aparece para Guarapari.</div>
     <div class="chart-wrap" id="chartConversao"></div>
   </div>
+  <div class="panel" id="panelConvSemanal">
+    <h2>Conversão semanal por vendedor</h2>
+    <div class="desc">Semana a semana, a partir da planilha. Linha leve: contratos fechados ÷ oportunidades recebidas. Linha pesada: contratos fechados ÷ propostas da linha pesada. Respeita os filtros de mês, loja, vendedor e semana. Semanas sem base (oportunidades ou propostas = 0) ficam sem ponto.</div>
+    <div id="notaConvSemanal" style="font-size:11px;color:var(--amber);margin-bottom:6px;"></div>
+    <div class="chart-wrap" id="chartConvSemanalLeve"></div>
+    <div class="chart-wrap" id="chartConvSemanalPesada" style="margin-top:10px;"></div>
+    <table id="tableConvSemanal" style="margin-top:12px;">
+      <thead><tr id="theadConvSemanal"><th style="text-align:left;">Vendedor</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
   <div class="panel" id="panelMotivos">
     <h2>Motivos de perda das oportunidades <span class="badge forecast">Homio · ao vivo</span></h2>
     <div class="desc">Oportunidades perdidas, por motivo registrado no CRM. Considera as oportunidades que mudaram para o status perdido dentro do período escolhido (data da mudança de status, mesmo critério da coluna Perdidas), mesmo que tenham sido criadas antes. Respeita os filtros de loja e vendedor.</div>
@@ -400,7 +414,7 @@
 <!-- ===================== OPERACIONAL ===================== -->
 <div class="tab-panel" id="tab-analise">
   <div class="an-barra">
-    <div><b>Análise gerencial</b><span> — pontos fortes, melhorias e plano de ação por indicador, comparando o mês selecionado com o histórico da Brasmetal.</span></div>
+    <div><b>Análise gerencial</b><span> — plano de ação individualizado por loja, vendedor e área, com base no resultado, na meta, no histórico e nos pares.</span></div>
     <button type="button" id="btnImprimirAnalise">🖨 Imprimir / salvar em PDF</button>
   </div>
   <div id="analiseBox"><div class="panel"><div class="desc">Aguardando os dados do painel…</div></div></div>
@@ -718,16 +732,16 @@ function lineChart(containerId, categories, series, opts){
     t.textContent = opts.fmt ? opts.fmt(maxV*i/4) : Math.round(maxV*i/4);
     svg.appendChild(t);
   }
-  const stepX = plotW/(categories.length-1);
+  const stepX = categories.length>1 ? plotW/(categories.length-1) : 0, x0 = categories.length>1 ? padL : padL+plotW/2;
   categories.forEach((cat,ci)=>{
-    const t = el('text',{x: padL+ci*stepX, y: h-8, 'text-anchor':'middle', class:'bar-label'});
+    const t = el('text',{x: x0+ci*stepX, y: h-8, 'text-anchor': (categories.length>2 && ci===categories.length-1) ? 'end' : 'middle', class:'bar-label'});
     t.textContent = cat; svg.appendChild(t);
   });
   series.forEach(s=>{
     const pts = [];
     s.values.forEach((v,i)=>{
       if(v==null) return;
-      pts.push({x: padL + i*stepX, y: padT + plotH - (v/maxV)*plotH});
+      pts.push({x: x0 + i*stepX, y: padT + plotH - (v/maxV)*plotH});
     });
     const d = smoothPath(pts);
     if(!s.dash && pts.length>1){
@@ -741,7 +755,7 @@ function lineChart(containerId, categories, series, opts){
     svg.appendChild(path);
     s.values.forEach((v,i)=>{
       if(v==null) return;
-      const x = padL + i*stepX, y = padT + plotH - (v/maxV)*plotH;
+      const x = x0 + i*stepX, y = padT + plotH - (v/maxV)*plotH;
       const c = el('circle',{cx:x, cy:y, r:4, fill:s.color, stroke:'#0a0f1a', 'stroke-width':1.5});
       svg.appendChild(c);
       if(opts.showLabels){
@@ -800,6 +814,26 @@ let selectedSeller = '';  // '' = todos | nome do vendedor
 const filterLoja = document.getElementById('filterLoja');
 const filterVendedor = document.getElementById('filterVendedor');
 const filterActiveNote = document.getElementById('filterActiveNote');
+const filterSemana = document.getElementById('filterSemana');
+let selectedWeek = '';   // '' = todas | chave normalizada da semana (ex.: "01/12A04/12")
+function weekKey(l){ return String(l==null?'':l).toUpperCase().replace(/\s+/g,''); }
+function weekOk(l){ return !selectedWeek || weekKey(l)===selectedWeek; }
+function weekStart(l){ const m = String(l).match(/(\d{1,2})\/(\d{1,2})/); return m ? parseInt(m[2],10)*100+parseInt(m[1],10) : 9999; }
+// semanas do mês selecionado = união dos rótulos de todas as fontes alimentadas pela planilha
+function populateWeekFilter(){
+  const mi = parseInt(sel.value,10); const m = MONTHS[mi];
+  const seen = {}; const add = l=>{ if(l && !seen[weekKey(l)]) seen[weekKey(l)] = l; };
+  try{
+    Object.keys(WEEKLY_REVENUE||{}).forEach(st=> (((WEEKLY_REVENUE[st]||{})[m]||{}).weeks||[]).forEach(w=>add(w.label)));
+    Object.keys(WEEKLY_INADIMPLENCIA||{}).forEach(st=> (((WEEKLY_INADIMPLENCIA[st]||{})[m])||[]).forEach(w=>add(w.label)));
+    Object.keys(CONTRACTS_ACHIEVED||{}).forEach(st=>{ const d=(CONTRACTS_ACHIEVED[st]||{})[m]||{}; (d.leve||[]).concat(d.pesada||[]).forEach(w=>add(w.label)); });
+    Object.keys(WEEKLY_OPERATIONAL||{}).forEach(st=> (((WEEKLY_OPERATIONAL[st]||{})[m])||[]).forEach(w=>add(w.label)));
+    Object.keys(WEEKLY_MANUT_MAQUINAS||{}).forEach(st=> (((WEEKLY_MANUT_MAQUINAS[st]||{})[m])||[]).forEach(w=>add(w.label)));
+  }catch(e){ console.error('Semanas:', e); }
+  const keys = Object.keys(seen).sort((a,b)=> weekStart(seen[a])-weekStart(seen[b]));
+  filterSemana.innerHTML = '<option value="">Todas as semanas</option>' + keys.map(k=>`<option value="${k}">${seen[k]}</option>`).join('');
+  if(selectedWeek && keys.includes(selectedWeek)) filterSemana.value = selectedWeek; else { selectedWeek=''; filterSemana.value=''; }
+}
 
 // converte a loja selecionada (3 opções: Guarapari/Serra/Vila Velha) nas
 // chaves usadas pelas estruturas do Financeiro, onde Guarapari é dividido
@@ -829,12 +863,14 @@ function populateVendedorFilter(){
 
 function updateFilterNote(){
   const parts = [];
+  if(selectedWeek) parts.push('semana: ' + (filterSemana.options[filterSemana.selectedIndex]||{}).text);
   if(selectedStore) parts.push('loja: ' + selectedStore);
   if(selectedSeller) parts.push('vendedor: ' + selectedSeller);
   filterActiveNote.textContent = parts.length ? '● Filtro ativo — ' + parts.join(' · ') : '';
 }
 
 filterLoja.addEventListener('change', ()=>{ selectedStore = filterLoja.value; updateFilterNote(); renderAllData(); });
+filterSemana.addEventListener('change', ()=>{ selectedWeek = filterSemana.value; updateFilterNote(); renderAllData(); });
 filterVendedor.addEventListener('change', ()=>{ selectedSeller = filterVendedor.value; updateFilterNote(); renderAllData(); });
 
 // tabs
@@ -924,18 +960,19 @@ function sellerLoja(nome){
 }
 function renderContractsWeekly(mi){
   const m = MONTHS[mi];
+  const metaP = L => selectedWeek ? L.media : L.metaMes;
   const COM_STORES = opStoresForFilter();
   let labels = [];
   // com vendedor selecionado, as semanas vêm de todas as lojas (o vendedor tem prioridade sobre a loja)
   (selectedSeller ? ['Guarapari','Serra','Vila Velha'] : COM_STORES).forEach(store=>{
-    ((CONTRACTS_ACHIEVED[store] && CONTRACTS_ACHIEVED[store][m] || {}).leve||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); });
+    ((CONTRACTS_ACHIEVED[store] && CONTRACTS_ACHIEVED[store][m] || {}).leve||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
 
   // cabeçalho (mesmo desenho do Financeiro): Loja | Meta semanal | [semanas] | Total | Meta mensal | Saldo
   const theadRow = document.getElementById('theadContractsWeekly');
   theadRow.innerHTML = '<th style="text-align:left;">Loja</th><th>Meta semanal</th>'
     + labels.map(l=>`<th style="border-left:1px solid var(--line);">${l}</th>`).join('')
-    + '<th>Total</th><th>Meta mensal</th><th>Saldo p/ meta</th>';
+    + '<th>Total</th><th>' + (selectedWeek?'Meta da semana':'Meta mensal') + '</th><th>Saldo p/ meta</th>';
 
   function saldoCell(real, meta){
     if(!meta) return '<td>—</td>';
@@ -962,7 +999,7 @@ function renderContractsWeekly(mi){
     const sign = gap>=0? '+' : '';
     return `<td class="${cls}" style="${borda}">${fmtR$(value)}<br><span style="font-size:10px;opacity:.8;">${sign}${diffPct.toFixed(0)}%${sub ? ' · ' + sub : ''}</span></td>`;
   }
-  function sumWeeks(arr){ return (arr||[]).reduce((s,w)=> s+(w.value||0), 0); }
+  function sumWeeks(arr){ return (arr||[]).reduce((s,w)=> s+(weekOk(w.label)?(w.value||0):0), 0); }
 
   // pesada existe só no Guarapari — qualquer vendedor que fechar pesada soma para o Guarapari,
   // nunca para a loja do vendedor. Combinamos aqui as origens.
@@ -1028,8 +1065,8 @@ function renderContractsWeekly(mi){
     return `<tr style="border-left:3px solid ${L.cor};">
       <td style="color:${L.cor};font-weight:600;">${L.nome}${nota}</td>
       <td style="color:var(--ink-dim);">${L.media!=null ? fmtR$(L.media) : '—'}</td>${cells}
-      <td>${fmtR$(total)}</td><td style="color:var(--ink-dim);">${L.metaMes!=null ? fmtR$(L.metaMes) : '—'}</td>
-      ${saldoCell(total, L.metaMes||0)}</tr>`;
+      <td>${fmtR$(total)}</td><td style="color:var(--ink-dim);">${metaP(L)!=null ? fmtR$(metaP(L)) : '—'}</td>
+      ${saldoCell(total, metaP(L)||0)}</tr>`;
   }).join('');
   document.querySelector('#tableContractsWeekly tbody').innerHTML = bodyRows;
 
@@ -1048,7 +1085,7 @@ function renderContractsWeekly(mi){
     return weekCell(any?sum:null, any?qtd:null, temMeta ? totalMedia : null);
   }).join('');
   const totalReal = linhas.reduce((s,L)=> s+sumWeeks(L.valores), 0);
-  const totalMetaMes = linhas.reduce((s,L)=> s+(L.metaMes||0), 0);
+  const totalMetaMes = linhas.reduce((s,L)=> s+(metaP(L)||0), 0);
   const tfoot = document.querySelector('#tableContractsWeekly tfoot');
   tfoot.innerHTML = linhas.length ? `
     <tr class="saldo-row"><td>Total geral</td><td>${temMeta ? fmtR$(totalMedia) : '—'}</td>${totalCells}
@@ -1061,17 +1098,18 @@ const WEEK_STORES_FIN = ["Serra","Vila Velha","Guarapari (leve)","Guarapari (pes
 function renderWeeklyRevenue(mi){
   const m = MONTHS[mi];
   const WEEK_STORES_FIN = finStoresForFilter();
+  const metaPer = d => selectedWeek ? (d.media_semana||0) : d.meta_mes;
   // union of week labels across the 4 stores for this month (some stores may have fewer/more weeks filled)
   let labels = [];
   WEEK_STORES_FIN.forEach(store=>{
-    (WEEKLY_REVENUE[store][m].weeks||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); });
+    (WEEKLY_REVENUE[store][m].weeks||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
 
   // cabeçalho: Loja | Meta semanal | [semana1] | [semana2] | ... | Total | Meta mensal | Saldo
   const theadRow = document.getElementById('theadWeeklyRevenue');
   theadRow.innerHTML = '<th style="text-align:left;">Loja</th><th>Meta semanal</th>'
     + labels.map(l=>`<th style="border-left:1px solid var(--line);">${l}</th>`).join('')
-    + '<th>Total</th><th>Meta mensal</th><th>Saldo p/ meta</th>';
+    + '<th>Total</th><th>' + (selectedWeek?'Meta da semana':'Meta mensal') + '</th><th>Saldo p/ meta</th>';
 
   function saldoCell(real, meta){
     const gap = meta - real;
@@ -1095,7 +1133,7 @@ function renderWeeklyRevenue(mi){
   }
   // soma real das semanas — o campo .total da planilha vem truncado em meses de 5 semanas, não usar
   function weekSum(store){
-    return WEEKLY_REVENUE[store][m].weeks.reduce((s,w)=> s+(w.value||0), 0);
+    return WEEKLY_REVENUE[store][m].weeks.reduce((s,w)=> s+(weekOk(w.label)?(w.value||0):0), 0);
   }
 
   const bodyRows = WEEK_STORES_FIN.map(store=>{
@@ -1108,8 +1146,8 @@ function renderWeeklyRevenue(mi){
     return `<tr style="border-left:3px solid ${unitColors[store]};">
       <td style="color:${unitColors[store]};font-weight:600;">${store}</td>
       <td style="color:var(--ink-dim);">${fmtR$(data.media_semana)}</td>${weekCells}
-      <td>${fmtR$(total)}</td><td style="color:var(--ink-dim);">${fmtR$(data.meta_mes)}</td>
-      ${saldoCell(total, data.meta_mes||0)}</tr>`;
+      <td>${fmtR$(total)}</td><td style="color:var(--ink-dim);">${fmtR$(metaPer(data))}</td>
+      ${saldoCell(total, metaPer(data)||0)}</tr>`;
   }).join('');
   document.querySelector('#tableWeeklyRevenue tbody').innerHTML = bodyRows;
 
@@ -1124,7 +1162,7 @@ function renderWeeklyRevenue(mi){
     return weekCell(any?sum:null, totalMediaSemana);
   }).join('');
   const totalReal = WEEK_STORES_FIN.reduce((s,store)=> s+weekSum(store),0);
-  const totalMetaMes = WEEK_STORES_FIN.reduce((s,store)=> s+(WEEKLY_REVENUE[store][m].meta_mes||0),0);
+  const totalMetaMes = WEEK_STORES_FIN.reduce((s,store)=> s+(metaPer(WEEKLY_REVENUE[store][m])||0),0);
   document.querySelector('#tableWeeklyRevenue tfoot').innerHTML = `
     <tr class="saldo-row"><td>Total geral</td><td>${fmtR$(totalMediaSemana)}</td>${totalWeekCells}
       <td>${fmtR$(totalReal)}</td><td>${fmtR$(totalMetaMes)}</td>${saldoCell(totalReal,totalMetaMes)}</tr>`;
@@ -1132,31 +1170,46 @@ function renderWeeklyRevenue(mi){
 
 function renderInadimplencia(mi){
   const m = MONTHS[mi];
-  const WEEK_STORES_FIN = finStoresForFilter();
+  // loja efetiva: filtro de loja; se só há vendedor, vale a loja dele (inadimplência é apurada por loja)
+  const lojaEf = selectedStore || (selectedSeller ? sellerLoja(selectedSeller) : '');
+  const WEEK_STORES_FIN = !lojaEf ? ["Serra","Vila Velha","Guarapari (leve)","Guarapari (pesada)"]
+    : (lojaEf==='Guarapari' ? ["Guarapari (leve)","Guarapari (pesada)"] : [lojaEf]);
   let labels = [];
   WEEK_STORES_FIN.forEach(store=>{
-    (WEEKLY_INADIMPLENCIA[store][m]||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); });
+    ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
+  labels.sort((a,b)=> weekStart(a)-weekStart(b));
+  const nota = document.getElementById('notaInadimplencia');
+  if(nota){
+    const p = [];
+    if(lojaEf) p.push('loja: ' + lojaEf + (!selectedStore && selectedSeller ? ' (loja de ' + selectedSeller + ')' : ''));
+    if(selectedWeek) p.push('semana: ' + (filterSemana.options[filterSemana.selectedIndex]||{}).text);
+    nota.textContent = p.length ? 'Filtros aplicados — ' + p.join(' · ') : '';
+  }
   document.getElementById('theadInadimplencia').innerHTML =
     '<th style="text-align:left;">Semana</th>' + WEEK_STORES_FIN.map(s=>`<th>${s}</th>`).join('');
   const series = WEEK_STORES_FIN.map(store=>{
     const byLabel = {};
-    (WEEKLY_INADIMPLENCIA[store][m]||[]).forEach(w=> byLabel[w.label]=w.value);
+    ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).forEach(w=> byLabel[w.label]=w.value);
     return {name:store, color:unitColors[store], values: labels.map(l=>byLabel[l]!=null?byLabel[l]:null)};
   });
-  barChart('chartInadimplencia', labels, series, {fmt:fmtR$k, w:1000, h:250});
+  if(!labels.length){
+    document.getElementById('chartInadimplencia').innerHTML = '<div style="color:var(--ink-dim);font-size:12px;padding:20px 0;">Sem dados de inadimplência para o período selecionado.</div>';
+  } else {
+    lineChart('chartInadimplencia', labels, series, {fmt:fmtR$k, w:1000, h:260, showLabels:series.length<=2});
+  }
 
   const tbody = document.querySelector('#tableInadimplencia tbody');
   tbody.innerHTML = labels.map((l,li)=>{
     const cellsHtml = WEEK_STORES_FIN.map(store=>{
-      const w = (WEEKLY_INADIMPLENCIA[store][m]||[]).find(x=>x.label===l);
+      const w = ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).find(x=>x.label===l);
       return `<td style="border-left:1px solid var(--line);">${w&&w.value!=null? fmtR$(w.value) : '—'}</td>`;
     }).join('');
     return `<tr style="background:${li%2? '#141c2b':'#161f30'};"><td>${l}</td>${cellsHtml}</tr>`;
   }).join('');
 
   const tfoot = document.querySelector('#tableInadimplencia tfoot');
-  const mediaRow = WEEK_STORES_FIN.map(store=> `<td>${fmtR$(WEEKLY_REVENUE[store][m].media_semana)}</td>`).join('');
+  const mediaRow = WEEK_STORES_FIN.map(store=> `<td>${fmtR$(((WEEKLY_REVENUE[store]||{})[m]||{}).media_semana)}</td>`).join('');
   tfoot.innerHTML = `<tr style="color:var(--ink-dim);"><td>Meta financeira semanal</td>${mediaRow}</tr>`;
 }
 
@@ -1451,6 +1504,62 @@ function hBarStackedChart(containerId, categories, series, opts){
   if(series.length>1) drawLegend(container, series);
 }
 
+const SELLER_PALETTE = ['#4fd399','#6a9bff','#f0b45e','#d68bff','#ff7a8a','#5fd6e6','#c3e66a','#ffa56a'];
+function renderConvSemanal(mi){
+  const m = MONTHS[mi];
+  const sw = (SELLERS_WEEKLY||{})[m] || {};
+  let names = Object.keys(sw);
+  if(selectedSeller) names = names.filter(n=> n===selectedSeller);
+  else if(selectedStore) names = names.filter(n=> sellerLoja(n)===selectedStore);
+  names.sort();
+  const labels = [];
+  names.forEach(n=>{ (sw[n].leve||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); }); });
+  labels.sort((a,b)=> weekStart(a)-weekStart(b));
+  const p = [];
+  if(selectedStore) p.push('loja: '+selectedStore);
+  if(selectedSeller) p.push('vendedor: '+selectedSeller);
+  if(selectedWeek) p.push('semana: '+(filterSemana.options[filterSemana.selectedIndex]||{}).text);
+  document.getElementById('notaConvSemanal').textContent = p.length ? 'Filtros aplicados — '+p.join(' · ') : '';
+  const cl = document.getElementById('chartConvSemanalLeve'), cp = document.getElementById('chartConvSemanalPesada');
+  const tb = document.querySelector('#tableConvSemanal tbody');
+  const temBase = names.some(n=> (sw[n].leve||[]).some(w=> w.oport!=null));
+  if(!names.length || !labels.length || !temBase){
+    const msg = !names.length ? 'Sem dados semanais por vendedor para o período selecionado.'
+      : 'A base semanal de oportunidades por vendedor ainda não está disponível — publique a versão mais recente do Code.gs e clique em ↻ Atualizar.';
+    cl.innerHTML = `<div style="color:var(--ink-dim);font-size:12px;padding:16px 0;">${msg}</div>`; cp.innerHTML = '';
+    document.getElementById('theadConvSemanal').innerHTML = '<th style="text-align:left;">Vendedor</th>'; tb.innerHTML = '';
+    return;
+  }
+  const pct = (c,b)=> (b>0 && c!=null) ? Math.min(100, c/b*100) : null;
+  const find = (arr,l)=> (arr||[]).find(x=>x.label===l);
+  const leveVals = n => labels.map(l=>{ const w=find(sw[n].leve,l); return w ? pct(w.count, w.oport) : null; });
+  const pesVals = n => labels.map(l=>{ const w=find(sw[n].pesada,l); return w ? pct(w.count, w.propostas) : null; });
+  const color = (n,i)=> SELLER_PALETTE[i % SELLER_PALETTE.length];
+  const serL = names.map((n,i)=>({name:n, color:color(n,i), values:leveVals(n)}));
+  const serP = names.map((n,i)=>({name:n, color:color(n,i), values:pesVals(n)})).filter(x=> x.values.some(v=>v!=null));
+  const fmtP = v=> v.toFixed(1)+'%';
+  lineChart('chartConvSemanalLeve', labels, serL, {fmt:fmtP, max:100, showLabels:serL.length<=2, w:1000, h:260});
+  cl.insertAdjacentHTML('afterbegin','<div style="font-size:11px;color:var(--ink-dim);margin-bottom:4px;">Linha leve — contratos ÷ oportunidades recebidas</div>');
+  if(serP.length){
+    lineChart('chartConvSemanalPesada', labels, serP, {fmt:fmtP, max:100, showLabels:serP.length<=2, w:1000, h:240});
+    cp.insertAdjacentHTML('afterbegin','<div style="font-size:11px;color:var(--ink-dim);margin-bottom:4px;">Linha pesada — contratos ÷ propostas da linha pesada</div>');
+  } else cp.innerHTML = '';
+  document.getElementById('theadConvSemanal').innerHTML = '<th style="text-align:left;">Vendedor</th><th>Linha</th>'
+    + labels.map(l=>`<th style="border-left:1px solid var(--line);">${l}</th>`).join('') + '<th style="border-left:1px solid var(--line);">Período</th>';
+  const cell = (c,b,borda)=> `<td style="${borda?'border-left:1px solid var(--line);':''}">${(b>0)? pct(c,b).toFixed(1)+'%<br><span style="font-size:10px;opacity:.75;">'+fmtInt(c||0)+' / '+fmtInt(b)+'</span>' : '—'}</td>`;
+  tb.innerHTML = names.map((n,i)=>{
+    const L = sw[n].leve||[], P = sw[n].pesada||[];
+    const sum = (arr,k1,k2)=> labels.reduce((a,l)=>{ const w=find(arr,l); return w?[a[0]+(w[k1]||0), a[1]+(w[k2]||0)]:a; },[0,0]);
+    const [lc,lo] = sum(L,'count','oport'), [pc,pp] = sum(P,'count','propostas');
+    const c = color(n,i);
+    let html = `<tr style="border-left:3px solid ${c};"><td style="color:${c};font-weight:600;">${n}</td><td style="color:var(--ink-dim);">Leve</td>`
+      + labels.map(l=>{ const w=find(L,l); return cell(w?w.count:0, w?w.oport:0, true); }).join('') + cell(lc,lo,true) + '</tr>';
+    if(pp>0 || pc>0) html += `<tr style="border-left:3px solid ${c};"><td></td><td style="color:var(--ink-dim);">Pesada</td>`
+      + labels.map(l=>{ const w=find(P,l); return cell(w?w.count:0, w?w.propostas:0, true); }).join('') + cell(pc,pp,true) + '</tr>';
+    return html;
+  }).join('');
+}
+
 function renderSellerRanking(mi){
   const m = MONTHS[mi];
   const data = SELLERS[m] || {};
@@ -1680,7 +1789,7 @@ function renderManutWeekly(mi){
   const stores = opStoresForFilter();
   let labels = [];
   stores.forEach(store=>{
-    (WEEKLY_MANUT_MAQUINAS[store][m]||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); });
+    (WEEKLY_MANUT_MAQUINAS[store][m]||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
 
   const theadRow = document.getElementById('theadManutWeekly');
@@ -1703,7 +1812,7 @@ function renderManutWeekly(mi){
   }
 
   const rows = stores.map(store=>{
-    const weeks = WEEKLY_MANUT_MAQUINAS[store][m] || [];
+    const weeks = (WEEKLY_MANUT_MAQUINAS[store][m] || []).filter(w=>weekOk(w.label));
     const meta = hasMeta ? OP.metaMaquinas[store][metaIdx] : null;
     const weekCells = labels.map(l=>{
       const w = weeks.find(x=>x.label===l);
@@ -1726,7 +1835,7 @@ function renderWeeklyOp(mi){
   const stores = opStoresForFilter();
   let labels = [];
   stores.forEach(store=>{
-    (WEEKLY_OPERATIONAL[store][m]||[]).forEach(w=>{ if(!labels.includes(w.label)) labels.push(w.label); });
+    (WEEKLY_OPERATIONAL[store][m]||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
   document.getElementById('theadWeeklyOp').innerHTML =
     '<th style="text-align:left;">Semana</th>' + stores.map(s=>`<th style="border-left:1px solid var(--line);">${s} · OS</th><th>${s} · Corretivas</th>`).join('');
@@ -2196,15 +2305,16 @@ const podeVer = aba => !AUTH_SESSAO || perfilTemAba(aba);   // só renderiza as 
 function renderAll(){
   const mi = parseInt(sel.value);
   if(podeVer('financeiro')){ renderFinKPIs(mi); renderWeeklyRevenue(mi); renderInadimplencia(mi); }
-  if(podeVer('comercial')){ renderComKPIs(mi); renderSellerRanking(mi); renderContractsWeekly(mi); }
+  if(podeVer('comercial')){ renderComKPIs(mi); renderSellerRanking(mi); renderContractsWeekly(mi); try{ renderConvSemanal(mi); }catch(e){ console.error('Conversão semanal:', e); } }
   if(podeVer('operacional')){ renderOpKPIs(mi); renderFleet(mi); renderManutReal(mi); renderWeeklyOp(mi); renderManutWeekly(mi); renderCorretivas(mi); }
   if(podeVer('comercial')) renderHomio();
 }
-sel.addEventListener('change', ()=>{ renderAll(); try{ renderAnalise(); }catch(e){ console.error('Análise:', e); } refreshFunil({}); });
+sel.addEventListener('change', ()=>{ populateWeekFilter(); updateFilterNote(); renderAll(); try{ renderAnalise(); }catch(e){ console.error('Análise:', e); } refreshFunil({}); });
 
 // renderiza tudo (dependente do mês + gráficos anuais fixos) — chamado
 // toda vez que novos dados chegam do Apps Script
 function renderAllData(){
+  populateWeekFilter(); updateFilterNote();
   renderAll();
   if(podeVer('financeiro')){ renderRevTrend(); renderTableFin(); }
   if(podeVer('comercial')){ renderComCharts(); }
@@ -2907,6 +3017,388 @@ function anOS(mi){
 
 const AN_ROTULO = {ok:'No alvo', at:'Atenção', cr:'Crítico', info:'Informativo'};
 const AN_COR = {ok:'var(--green)', at:'var(--amber)', cr:'var(--red)', info:'var(--blue)'};
+// =================================================================
+// PLANO DE AÇÃO INDIVIDUALIZADO — por loja, por vendedor e por área.
+// Cada diagnóstico compara o resultado do mês com (1) a meta, (2) o histórico PRÓPRIO da loja/vendedor
+// (últimos 6 meses fechados) e (3) os pares (demais vendedores/lojas). A ação sai da causa identificada
+// (volume de oportunidades × conversão × ticket médio × ocupação × inadimplência), com impacto estimado em R$.
+// As referências são métodos de gestão (funil de vendas, run rate, aging, giro de ativos…), não benchmarks de mercado.
+// =================================================================
+const AN_LOJAS = ['Guarapari','Serra','Vila Velha'];
+const anFinUnits = loja => loja === 'Guarapari' ? ['Guarapari (leve)','Guarapari (pesada)'] : [loja];
+const anFechado = i => !PARTIAL[MONTHS[i]];
+const anRel = (a,b)=> (anNum(a) !== null && anNum(b)) ? (a/b - 1) * 100 : null;
+const anMed = a => { const v = a.filter(x=>anNum(x) !== null).sort((x,y)=>x-y); if(!v.length) return null; const k = Math.floor(v.length/2); return v.length % 2 ? v[k] : (v[k-1]+v[k])/2; };
+const anSumArr = arr => (arr||[]).reduce((s,w)=>s+(anNum(w.value)||0), 0);
+const fN1 = v => v == null ? '—' : v.toFixed(1).replace('.', ',');
+function anHistIdx(mi, n){ const r = []; for(let i = mi - 1; i >= 0 && r.length < (n||6); i--) if(anFechado(i)) r.unshift(i); return r; }
+
+// ---- métricas por loja e mês ----
+function anLojaMes(loja, i){
+  const m = MONTHS[i];
+  const cc = (CONTRACTS_COUNT[loja] || {})[m], ca = (CONTRACTS_ACHIEVED[loja] || {})[m];
+  const contr = cc ? anSumArr(cc.leve) : null, valor = ca ? anSumArr(ca.leve) : null;
+  const oport = anNum(((COM_BY_STORE.oportCriadas || {})[loja] || [])[i]);
+  const ganhas = anNum(((COM_BY_STORE.oportGanhas || {})[loja] || [])[i]);
+  const conv = (oport > 0 && contr != null) ? Math.min(100, contr / oport * 100) : null;
+  const ticket = (contr > 0 && valor != null) ? valor / contr : null;
+  const ocup = anNum(((OP.fleetOccupancy || {})[loja] || [])[i]);
+  let real = 0, meta = 0, tem = false, feitasMax = 0, totSem = 0;
+  anFinUnits(loja).forEach(u=>{
+    const r = anNum((FIN.revenue[u] || [])[i]), mt = anNum((FIN.meta[u] || [])[i]);
+    if(r == null || !mt) return; tem = true; real += r; meta += mt;
+  });
+  // projeção do mês (ritmo semanal) quando o mês está em andamento
+  let projTot = 0;
+  anFinUnits(loja).forEach(u=>{
+    const r = anNum((FIN.revenue[u] || [])[i]); if(r == null) return;
+    const wk = (((WEEKLY_REVENUE[u] || {})[m]) || {}).weeks || [];
+    const feitas = wk.filter(w=>anNum(w.value)).length;
+    projTot += (PARTIAL[m] && feitas > 0 && feitas < wk.length) ? r / feitas * wk.length : r;
+    feitasMax = Math.max(feitasMax, feitas); totSem = Math.max(totSem, wk.length);
+  });
+  const inadU = anFinUnits(loja).map(u=>{ const w = (((WEEKLY_INADIMPLENCIA[u] || {})[m]) || []).map(x=>anNum(x.value)).filter(x=>x !== null); return w.length ? w[w.length-1] : null; });
+  const inad = inadU.some(x=>x !== null) ? anSum(inadU) : null;
+  return {contr, valor, oport, ganhas, conv, ticket, ocup, real: tem ? real : null, meta: tem ? meta : null, proj: tem ? projTot : null, feitas: feitasMax, totSem, inad};
+}
+
+// ---- fábrica de diagnóstico: compara fator × histórico próprio ----
+function anFator(nome, atual, hist, tipo){
+  const h = anAvg(hist.filter(x=>anNum(x) !== null));
+  if(atual == null || h == null) return {nome, atual, h:null, d:null, tipo};
+  const d = tipo === 'pp' ? atual - h : anRel(atual, h);
+  return {nome, atual, h, d, tipo, melhor: hist.length ? Math.max.apply(null, hist.filter(x=>anNum(x) !== null)) : null};
+}
+const anFmtFator = (f, v)=> v == null ? '—' : (f.tipo === 'pp' ? fP(v) : f.tipo === 'brl' ? fmtR$(v) : fmtInt(Math.round(v)));
+const anFmtDelta = f => f.d == null ? '—' : (f.tipo === 'pp' ? fPP(f.d) : fVar(f.d));
+
+// ---- plano por LOJA ----
+function anPlanoLojas(mi){
+  const m = MONTHS[mi], parcial = !!PARTIAL[m], H = anHistIdx(mi, 6);
+  const motivosLoja = anMotivosPorLoja(m);
+  const out = [];
+  AN_LOJAS.forEach(loja=>{
+    const a = anLojaMes(loja, mi); if(a.real == null && a.oport == null && a.ocup == null) return;
+    const hs = H.map(i=>anLojaMes(loja, i));
+    const fOp = anFator('Oportunidades recebidas', parcial ? null : a.oport, hs.map(x=>x.oport), 'int');
+    const fCv = anFator('Conversão (contratos ÷ oportunidades)', a.conv, hs.map(x=>x.conv), 'pp');
+    const fTk = anFator('Ticket médio (linha leve)', a.ticket, hs.map(x=>x.ticket), 'brl');
+    const fOc = anFator('Ocupação da frota leve', a.ocup, hs.map(x=>x.ocup), 'pp');
+    const fFt = anFator('Faturamento (realizado)', parcial ? null : a.real, hs.map(x=>x.real), 'brl');
+    const ating = a.meta ? a.real / a.meta * 100 : null, atingProj = a.meta ? a.proj / a.meta * 100 : null;
+    const ref = parcial && atingProj != null ? atingProj : ating;
+    const histAting = hs.map(x=> x.meta ? x.real / x.meta * 100 : null).filter(x=>x !== null);
+    const mediaAting = anAvg(histAting);
+    const c = {id:'pl_loja_' + loja.replace(/\W/g,''), titulo: loja, area:'loja', status: ref != null ? anStat(ref) : 'info', tab:{head:['Indicador','Mês','Média dos últimos ' + H.length + ' meses fechados','Variação','Melhor mês'], rows:[]}, diag:[], acoes:[], fortes:[], refs:[]};
+    if(a.real != null) c.tab.rows.push(['Faturamento ' + (parcial ? '(parcial)' : ''), fmtR$(a.real), fFt.h != null ? fmtR$(fFt.h) : '—', anFmtDelta(fFt), fFt.melhor != null ? fmtR$(fFt.melhor) : '—']);
+    if(a.meta) c.tab.rows.push(['Atingimento da meta' + (parcial ? ' (projeção pelo ritmo)' : ''), fP(ref), mediaAting != null ? fP(mediaAting) : '—', mediaAting != null ? fPP(ref - mediaAting) : '—', histAting.length ? fP(Math.max.apply(null, histAting)) : '—']);
+    [fOp, fCv, fTk, fOc].forEach(f=>{ if(f.atual != null) c.tab.rows.push([f.nome, anFmtFator(f, f.atual), anFmtFator(f, f.h), anFmtDelta(f), f.melhor != null ? anFmtFator(f, f.melhor) : '—']); });
+    if(parcial) c.tab.rows.push(['Observação', 'Mês parcial: volumes (oportunidades, faturamento) não são comparados ao histórico; taxas e ticket são.', '', '', '']);
+
+    // causas (ordenadas pela gravidade)
+    const causas = [];
+    const ganhoConv = (fCv.h != null && a.oport > 0 && a.ticket) ? Math.max(0, (fCv.h - a.conv) / 100 * a.oport) : null;
+    if(fCv.d != null && fCv.h > 0 && anRel(a.conv, fCv.h) <= -15) causas.push({k:'conv', sev: -anRel(a.conv, fCv.h), f:fCv, extraC: ganhoConv, extraV: ganhoConv != null ? ganhoConv * a.ticket : null});
+    if(fOp.d != null && fOp.d <= -15) causas.push({k:'vol', sev: -fOp.d, f:fOp, extraV: (fOp.h - a.oport) * (a.conv||0) / 100 * (a.ticket||0), extraO: fOp.h - a.oport});
+    if(fTk.d != null && fTk.d <= -10) causas.push({k:'tk', sev: -fTk.d, f:fTk, extraV: (fTk.h - a.ticket) * (a.contr||0)});
+    if(fOc.d != null && fOc.d <= -3) causas.push({k:'oc', sev: -fOc.d * 4, f:fOc});
+    if(ref != null && ref < 100 && a.real != null) causas.push({k:'meta', sev: 100 - ref, gap: a.meta - a.real});
+    const idxPrev = (()=>{ for(let i = mi - 1; i >= 0; i--) if(anLojaMes(loja, i).inad != null) return i; return -1; })();
+    if(a.inad != null && idxPrev >= 0){ const p = anLojaMes(loja, idxPrev).inad; if(p > 0 && (a.inad - p) / p * 100 >= 10) causas.push({k:'inad', sev:(a.inad - p) / p * 100, p, idxPrev}); }
+    causas.sort((x,y)=>y.sev - x.sev);
+
+    // pontos fortes
+    [fOp, fCv, fTk, fOc].forEach(f=>{ const forte = f.d != null && (f.tipo === 'pp' ? f.d >= 3 : f.d >= 10); if(forte) c.fortes.push(f.nome + ': ' + anFmtFator(f, f.atual) + ' contra ' + anFmtFator(f, f.h) + ' de média própria (' + anFmtDelta(f) + ').'); });
+    if(ref != null && ref >= 100) c.fortes.push('Meta de faturamento ' + (parcial ? 'projetada' : 'atingida') + ': ' + fP(ref) + '.');
+
+    // diagnóstico + ações por causa (as 3 mais graves)
+    const resp = {conv:'Gerente da loja + vendedores', vol:'Gerente da loja + Marketing/CRM', tk:'Gerente da loja + Comercial', oc:'Gerente da loja + Operacional', meta:'Gerente da loja + Diretoria', inad:'Financeiro/Cobrança'};
+    causas.slice(0, 3).forEach(z=>{
+      if(z.k === 'conv'){
+        c.diag.push('Conversão de ' + fP(a.conv) + ' contra ' + fP(z.f.h) + ' de média própria (' + fPP(z.f.d) + ')' + (a.oport ? ', sobre ' + fmtInt(a.oport) + ' oportunidades' : '') + '. Recuperar a média equivale a ~' + fN1(z.extraC) + ' contrato(s)' + (z.extraV ? ' ≈ ' + fmtR$(z.extraV) + ' no mês' : '') + '.');
+        const ml = motivosLoja[loja]; const topo = ml && ml.top ? ' Maior motivo de perda registrado: "' + ml.top[0] + '" (' + ml.top[1] + ' de ' + ml.tot + ').' : '';
+        c.acoes.push({acao:'Auditar as oportunidades perdidas e as propostas abertas há mais de 7 dias da loja (etapa, motivo, vendedor) no Funil Homio filtrado por loja.' + topo, resp:resp.conv, prazo:'Antes da próxima reunião semanal', ind:'100% das perdas com motivo; propostas abertas > 7 dias tratadas'});
+        c.acoes.push({acao:'Padronizar retorno ao cliente em até 24 h após a proposta e cadência de follow-up (D+1, D+3, D+7).', resp:resp.conv, prazo:'Imediato; revisar em 30 dias', ind:'Conversão ≥ ' + fP(z.f.h) + ' (média própria)'});
+        if(ml && ml.top) c.refs.push('Gestão comercial: análise de funil por etapa e SLA de resposta ao cliente.');
+        c.refs.push('Gestão comercial: taxa de conversão do funil e cadência de follow-up.');
+      } else if(z.k === 'vol'){
+        c.diag.push('Oportunidades recebidas: ' + fmtInt(a.oport) + ' contra ' + fmtInt(Math.round(z.f.h)) + ' de média própria (' + fVar(z.f.d) + '). Mantidas conversão e ticket atuais, a diferença de ~' + fmtInt(Math.round(z.extraO)) + ' oportunidades vale ≈ ' + fmtR$(z.extraV) + '.');
+        c.acoes.push({acao:'Plano de geração de demanda da loja: reativar clientes inativos da base (lista do Homio), revisar campanhas e canais com queda de leads e checar ligações recebidas semana a semana.', resp:resp.vol, prazo:'Plano em 7 dias; resultado em 30 dias', ind:'≥ ' + fmtInt(Math.round(z.f.h)) + ' oportunidades/mês'});
+        c.refs.push('Gestão comercial: geração de demanda e reativação de base (CRM).');
+      } else if(z.k === 'tk'){
+        c.diag.push('Ticket médio de ' + fmtR$(a.ticket) + ' contra ' + fmtR$(z.f.h) + ' de média própria (' + fVar(z.f.d) + '). Com ' + fmtInt(a.contr) + ' contratos, a queda representa ≈ ' + fmtR$(z.extraV) + ' no mês.');
+        c.acoes.push({acao:'Revisar mix e política de desconto: oferta de acessórios, períodos maiores (semanal/mensal) e proteção/seguro nas propostas; checar descontos fora de alçada.', resp:resp.tk, prazo:'Próxima reunião semanal', ind:'Ticket ≥ ' + fmtR$(z.f.h)});
+        c.refs.push('Gestão de preços e mix: ticket médio, venda cruzada e alçada de desconto.');
+      } else if(z.k === 'oc'){
+        c.diag.push('Ocupação da frota leve em ' + fP(a.ocup) + ', ' + fPP(z.f.d) + ' abaixo da média própria (' + fP(z.f.h) + '): ativos parados sem gerar receita.');
+        c.acoes.push({acao:'Listar máquinas paradas por categoria e tempo de parada; remanejar entre lojas, promover as de maior estoque e liberar as que estão em manutenção.', resp:resp.oc, prazo:'7 dias', ind:'Ocupação ≥ ' + fP(z.f.h)});
+        c.refs.push('Gestão de ativos de locação: taxa de utilização (ocupação) e giro da frota.');
+      } else if(z.k === 'meta'){
+        const rest = Math.max(0, a.totSem - a.feitas);
+        if(parcial && rest > 0 && a.feitas > 0) c.diag.push('Faltam ' + fmtR$(a.meta - a.real) + ' para a meta; é preciso ' + fmtR$((a.meta - a.real) / rest) + ' por semana nas ' + rest + ' semana(s) restante(s), contra ' + fmtR$(a.real / a.feitas) + ' de média até agora.');
+        else c.diag.push('Faturamento ' + fmtR$(z.gap) + ' abaixo da meta' + (mediaAting != null ? ' (' + fP(ating) + ' contra ' + fP(mediaAting) + ' de atingimento médio da loja).' : '.'));
+        c.acoes.push({acao:'Desdobrar o saldo da meta por semana e por vendedor, com acompanhamento semanal do ritmo necessário (run rate) e plano de recuperação para as causas acima.', resp:resp.meta, prazo:'Reunião semanal', ind:'Atingimento ≥ 100% (hoje ' + fP(ref) + ')'});
+        c.refs.push('Controle de metas: desdobramento semanal e run rate; ciclo PDCA.');
+      } else if(z.k === 'inad'){
+        c.diag.push('Saldo de inadimplência da loja subiu ' + fP(z.sev) + ' frente a ' + MONTHS[z.idxPrev] + ' (' + fmtR$(a.inad) + ' contra ' + fmtR$(z.p) + ').');
+        c.acoes.push({acao:'Aplicar a régua de cobrança aos maiores saldos da loja (Pareto: poucos clientes concentram a maior parte) e revisar a liberação de crédito para reincidentes.', resp:resp.inad, prazo:'Semana corrente', ind:'Saldo ≤ ' + fmtR$(z.p) + ' (mês anterior)'});
+        c.refs.push('Gestão financeira: aging, régua de cobrança e política de crédito.');
+      }
+    });
+    if(!causas.length){
+      c.diag.push('Nenhum fator abaixo do histórico próprio nos limites de alerta (conversão −15%, volume −15%, ticket −10%, ocupação −3 p.p.).' + (ref != null ? ' Atingimento ' + fP(ref) + '.' : ''));
+      c.acoes.push({acao:'Documentar o que está funcionando na loja (rotina de follow-up, mix, campanhas) e replicar nas demais lojas.', resp:'Gerente da loja', prazo:'Próxima reunião de gerentes', ind:'Manter os fatores acima da média própria'});
+      c.refs.push('Gestão da melhoria contínua: padronização de boas práticas (benchmarking interno).');
+    }
+    if(!c.fortes.length) c.fortes.push('Nenhum fator acima da média própria neste mês.');
+    c.refs = Array.from(new Set(c.refs));
+    out.push(c);
+  });
+  return out;
+}
+
+// motivos de perda por loja (Homio) — usa o vendedor → loja
+function anMotivosPorLoja(m){
+  const r = {};
+  try {
+    const mes = HOMIO && HOMIO.months && HOMIO.months[m]; if(!mes) return r;
+    const cont = {};
+    mes.weeks.filter(w=>w.iniciada).forEach(w=>Object.keys(w.bySeller).forEach(n=>{
+      const loja = sellerLoja(n); if(!loja) return; const mm = w.bySeller[n].motivos || {};
+      Object.keys(mm).forEach(k=>{ if(/sem motivo|n[aã]o mapeado/i.test(k)) return; (cont[loja] = cont[loja] || {})[k] = (cont[loja][k] || 0) + mm[k]; });
+    }));
+    Object.keys(cont).forEach(l=>{ const it = Object.entries(cont[l]).sort((a,b)=>b[1]-a[1]); r[l] = {top: it[0], tot: anSum(it.map(x=>x[1]))}; });
+  } catch(e){ console.error('Motivos por loja:', e); }
+  return r;
+}
+function anMotivosVendedor(m, nome){
+  try {
+    const mes = HOMIO && HOMIO.months && HOMIO.months[m]; if(!mes) return null;
+    const cont = {}; let tot = 0;
+    mes.weeks.filter(w=>w.iniciada).forEach(w=>{ const s = w.bySeller[nome]; if(!s) return; const mm = s.motivos || {}; Object.keys(mm).forEach(k=>{ tot += mm[k]; if(/sem motivo|n[aã]o mapeado/i.test(k)) return; cont[k] = (cont[k]||0) + mm[k]; }); });
+    const it = Object.entries(cont).sort((a,b)=>b[1]-a[1]);
+    return it.length ? {top: it[0], tot} : null;
+  } catch(e){ return null; }
+}
+
+// ---- plano por VENDEDOR ----
+function anSellerMes(nome, i){
+  const s = (SELLERS[MONTHS[i]] || {})[nome]; if(!s) return null;
+  const contr = (s.contratosLeve||0) + (s.contratosPesada||0), valor = (s.valorLeve||0) + (s.valorPesada||0);
+  const op = s.oportCriadas || 0;
+  return {loja:s.loja, contr, valor, contrL:s.contratosLeve||0, valL:s.valorLeve||0, op,
+    conv: op > 0 ? Math.min(100, (s.contratosLeve||0) / op * 100) : null, ticket: contr > 0 ? valor / contr : null};
+}
+function anSemanasVendedor(nome, m){
+  const sw = ((SELLERS_WEEKLY || {})[m] || {})[nome]; if(!sw) return [];
+  return (sw.leve || []).filter(w=>w.oport != null && w.oport > 0).map(w=>({label:w.label, conv: Math.min(100, (w.count||0) / w.oport * 100), op:w.oport, c:w.count||0}));
+}
+function anPlanoVendedores(mi){
+  const m = MONTHS[mi], parcial = !!PARTIAL[m], H = anHistIdx(mi, 6);
+  const nomes = Object.keys(SELLERS[m] || {}).filter(n=>{ const a = anSellerMes(n, mi); return a && (a.contr > 0 || a.op > 0); });
+  if(!nomes.length) return [];
+  const base = {}; nomes.forEach(n=> base[n] = anSellerMes(n, mi));
+  const med = (campo, lojaF)=> anMed(nomes.filter(n=>!lojaF || base[n].loja === lojaF).map(n=>base[n][campo]));
+  const out = [];
+  nomes.forEach(n=>{
+    const a = base[n];
+    const pares = nomes.filter(x=>x !== n && base[x].loja === a.loja).length >= 1 ? a.loja : null; // pares da mesma loja; senão, grupo
+    const nomesRef = nomes.filter(x=>x !== n && (!pares || base[x].loja === pares));
+    const refMed = campo => anMed(nomesRef.map(x=>base[x][campo]));
+    const hs = H.map(i=>anSellerMes(n, i)).filter(x=>x);
+    const fCv = anFator('Conversão (contratos leve ÷ oportunidades)', a.conv, hs.map(x=>x.conv), 'pp');
+    const fTk = anFator('Ticket médio', a.ticket, hs.map(x=>x.ticket), 'brl');
+    const fOp = anFator('Oportunidades recebidas', parcial ? null : a.op, hs.map(x=>x.op), 'int');
+    const fVl = anFator('Valor fechado', parcial ? null : a.valor, hs.map(x=>x.valor), 'brl');
+    const pConv = refMed('conv'), pTk = refMed('ticket'), pOp = refMed('op'), pVal = refMed('valor');
+    const sem = anSemanasVendedor(n, m);
+    const c = {id:'pl_vend_' + n.replace(/\W/g,''), titulo: n + (a.loja ? ' — ' + a.loja : ''), area:'vendedor', status:'info', tab:{head:['Indicador','Mês','Média própria (' + hs.length + ' m.)','Var. vs. própria','Mediana dos pares' + (pares ? ' (' + pares + ')' : ' (grupo)'),'vs. pares'], rows:[]}, diag:[], acoes:[], fortes:[], refs:[]};
+    const linha = (f, par)=>{ if(f.atual == null) return; c.tab.rows.push([f.nome, anFmtFator(f, f.atual), anFmtFator(f, f.h), anFmtDelta(f), par != null ? anFmtFator(f, par) : '—', par != null ? (f.tipo === 'pp' ? fPP(f.atual - par) : fVar(anRel(f.atual, par))) : '—']); };
+    linha(fVl, pVal); linha(fOp, pOp); linha(fCv, pConv); linha(fTk, pTk);
+    if(parcial) c.tab.rows.push(['Observação', 'Mês parcial: volumes não comparados ao histórico.', '', '', '', '']);
+    if(sem.length >= 2){ c.tab.rows.push(['Conversão semanal', sem.map(w=>w.label.slice(0,5) + ': ' + fP(w.conv)).join(' · '), '', '', '', '']); }
+
+    const causas = [];
+    const refConv = fCv.h != null && pConv != null ? Math.max(fCv.h, pConv) : (fCv.h != null ? fCv.h : pConv);
+    // conversão: abaixo da referência (maior entre própria e pares) em ≥ 15% relativo, com oportunidades suficientes
+    if(a.conv != null && refConv > 0 && a.op >= 10 && anRel(a.conv, refConv) <= -15){
+      const extraC = (refConv - a.conv) / 100 * a.op;
+      causas.push({k:'conv', sev: -anRel(a.conv, refConv), refConv, extraC, extraV: extraC * (a.ticket || pTk || 0)});
+    }
+    const refOp = fOp.h != null ? fOp.h : pOp;
+    if(!parcial && a.op > 0 && refOp > 0 && anRel(a.op, refOp) <= -20) causas.push({k:'vol', sev: -anRel(a.op, refOp), refOp, extraV: (refOp - a.op) * (a.conv||0) / 100 * (a.ticket || pTk || 0)});
+    const refTk = fTk.h != null && pTk != null ? Math.max(fTk.h, pTk) : (fTk.h != null ? fTk.h : pTk);
+    if(a.ticket != null && refTk > 0 && a.contr >= 2 && anRel(a.ticket, refTk) <= -20) causas.push({k:'tk', sev: -anRel(a.ticket, refTk), refTk, extraV: (refTk - a.ticket) * a.contr});
+    if(!parcial && fVl.d != null && fVl.d <= -30) causas.push({k:'queda', sev: -fVl.d, f:fVl});
+    // tendência semanal: média das 2 últimas semanas vs. anteriores
+    if(sem.length >= 3){
+      const rec = sem.slice(-2), ant = sem.slice(0, -2);
+      const cr = anSum(rec.map(w=>w.c)) / Math.max(1, anSum(rec.map(w=>w.op))) * 100, ca = anSum(ant.map(w=>w.c)) / Math.max(1, anSum(ant.map(w=>w.op))) * 100;
+      if(ca > 0 && (cr - ca) <= -5) causas.push({k:'trend', sev: ca - cr, cr, ca});
+      else if(cr - ca >= 5) c.fortes.push('Conversão das 2 últimas semanas (' + fP(cr) + ') acima das semanas anteriores (' + fP(ca) + ').');
+    }
+    causas.sort((x,y)=>y.sev - x.sev);
+
+    if(a.conv != null && refConv != null && anRel(a.conv, refConv) >= 15) c.fortes.push('Conversão de ' + fP(a.conv) + ', acima da referência (' + fP(refConv) + ').');
+    if(a.ticket != null && refTk != null && anRel(a.ticket, refTk) >= 20) c.fortes.push('Ticket médio de ' + fmtR$(a.ticket) + ', acima da referência (' + fmtR$(refTk) + ').');
+    if(pVal != null && a.valor > pVal * 1.2) c.fortes.push('Valor fechado de ' + fmtR$(a.valor) + ', ' + fVar(anRel(a.valor, pVal)) + ' sobre a mediana dos pares.');
+
+    const mot = anMotivosVendedor(m, n);
+    causas.slice(0, 2).forEach(z=>{
+      if(z.k === 'conv'){
+        c.diag.push('Conversão de ' + fP(a.conv) + ' sobre ' + fmtInt(a.op) + ' oportunidades, contra referência de ' + fP(z.refConv) + ' (' + fPP(a.conv - z.refConv) + '). Atingir a referência equivale a ~' + fN1(z.extraC) + ' contrato(s) ≈ ' + fmtR$(z.extraV) + '.');
+        c.acoes.push({acao:'Revisão 1:1 das oportunidades perdidas e propostas paradas de ' + n + ' no Funil Homio (filtro por vendedor): etapa em que travam e tempo de resposta.' + (mot ? ' Principal motivo de perda registrado: "' + mot.top[0] + '" (' + mot.top[1] + ' de ' + mot.tot + ').' : ''), resp:'Gerente da loja + ' + n, prazo:'Esta semana', ind:'Conversão ≥ ' + fP(z.refConv) + ' em 30 dias'});
+        c.acoes.push({acao:'Acompanhar a cadência de follow-up (retorno em 24 h, D+3, D+7) e fazer escuta/acompanhamento de 2 negociações com o gerente ou o vendedor de maior conversão do grupo.', resp:'Gerente da loja', prazo:'Quinzenal', ind:'100% das propostas com follow-up registrado'});
+        c.refs.push('Gestão comercial: coaching 1:1 e análise de funil por etapa.');
+      } else if(z.k === 'vol'){
+        c.diag.push('Recebeu ' + fmtInt(a.op) + ' oportunidades contra ' + fmtInt(Math.round(z.refOp)) + ' de referência (' + fVar(-z.sev) + '); com a conversão e o ticket atuais, a diferença vale ≈ ' + fmtR$(z.extraV) + '.');
+        c.acoes.push({acao:'Verificar a distribuição de leads (rodízio no Homio) e a carteira de ' + n + '; reforçar prospecção ativa e reativação de clientes da própria carteira.', resp:'Gerente da loja + Comercial', prazo:'7 dias', ind:'≥ ' + fmtInt(Math.round(z.refOp)) + ' oportunidades/mês'});
+        c.refs.push('Gestão comercial: prospecção ativa, distribuição de leads e gestão de carteira.');
+      } else if(z.k === 'tk'){
+        c.diag.push('Ticket médio de ' + fmtR$(a.ticket) + ' contra ' + fmtR$(z.refTk) + ' de referência (' + fVar(-z.sev) + '); diferença ≈ ' + fmtR$(z.extraV) + ' sobre os ' + fmtInt(a.contr) + ' contratos.');
+        c.acoes.push({acao:'Treinar oferta de acessórios, períodos maiores e proteção; revisar descontos concedidos por ' + n + ' contra a alçada.', resp:'Gerente da loja', prazo:'Próxima reunião semanal', ind:'Ticket ≥ ' + fmtR$(z.refTk)});
+        c.refs.push('Gestão de preços e mix: venda cruzada e alçada de desconto.');
+      } else if(z.k === 'queda'){
+        c.diag.push('Valor fechado ' + fVar(z.f.d) + ' contra a média própria (' + fmtR$(z.f.atual) + ' contra ' + fmtR$(z.f.h) + ').');
+        c.acoes.push({acao:'Conversa de alinhamento com ' + n + ' para entender a causa (carteira, férias/afastamento, mudança de leads, clientes grandes sazonais) antes de definir a meta de recuperação.', resp:'Gerente da loja + RH (se aplicável)', prazo:'Esta semana', ind:'Plano de recuperação com meta semanal acordada'});
+        c.refs.push('Gestão de pessoas: feedback e plano de desenvolvimento individual (PDI).');
+      } else if(z.k === 'trend'){
+        c.diag.push('Conversão semanal em queda: ' + fP(z.ca) + ' nas semanas anteriores para ' + fP(z.cr) + ' nas 2 últimas.');
+        c.acoes.push({acao:'Investigar as 2 últimas semanas de ' + n + ': mudança no tipo de lead, propostas sem retorno ou ausência; corrigir antes de fechar o mês.', resp:'Gerente da loja', prazo:'Próxima reunião semanal', ind:'Conversão semanal ≥ ' + fP(z.ca)});
+        c.refs.push('Controle gerencial: acompanhamento semanal de indicadores de funil (PDCA).');
+      }
+    });
+    if(!causas.length){
+      c.diag.push('Sem desvio relevante frente ao histórico próprio e aos pares (conversão −15%, volume −20%, ticket −20%).');
+      c.acoes.push({acao:'Registrar as práticas de ' + n + ' (abordagem, follow-up, oferta) para compartilhar com o time.', resp:'Gerente da loja', prazo:'Próxima reunião de gerentes', ind:'Prática documentada e replicada'});
+      c.refs.push('Melhoria contínua: benchmarking interno.');
+    }
+    const grave = causas[0] ? (causas[0].sev >= 35 ? 'cr' : 'at') : 'ok';
+    c.status = grave; c.gap = causas.length ? (causas[0].extraV || 0) : 0;
+    if(!c.fortes.length) c.fortes.push('Sem ponto acima da referência neste mês.');
+    c.refs = Array.from(new Set(c.refs));
+    out.push(c);
+  });
+  out.sort((x,y)=> anRank[y.status] - anRank[x.status] || (y.gap||0) - (x.gap||0));
+  return out;
+}
+
+// ---- plano por ÁREA ----
+function anPlanoAreas(mi){
+  const m = MONTHS[mi], parcial = !!PARTIAL[m], H = anHistIdx(mi, 6), out = [];
+  const lojas = AN_LOJAS.map(l=>({l, a:anLojaMes(l, mi), hs:H.map(i=>anLojaMes(l, i))}));
+  // Financeiro
+  {
+    const c = {id:'pl_area_fin', titulo:'Financeiro', area:'area', status:'info', tab:{head:['Unidade','Realizado','Meta','Atingimento','Atingimento médio histórico'], rows:[]}, diag:[], acoes:[], fortes:[], refs:[]};
+    let tr = 0, tm = 0;
+    Object.keys(FIN.revenue).forEach(u=>{
+      const r = anNum(FIN.revenue[u][mi]), mt = anNum(FIN.meta[u][mi]); if(r == null || !mt) return;
+      tr += r; tm += mt;
+      const hist = H.map(i=>anPct(anNum(FIN.revenue[u][i]), anNum(FIN.meta[u][i]))).filter(x=>x !== null);
+      c.tab.rows.push([u, fmtR$(r), fmtR$(mt), fP(r/mt*100), fP(anAvg(hist))]);
+    });
+    if(tm){
+      const pior = c.tab.rows.slice().sort((x,y)=> parseFloat(x[3].replace(',','.')) - parseFloat(y[3].replace(',','.')))[0];
+      c.status = anStat(tr/tm*100);
+      c.diag.push('Grupo: ' + fmtR$(tr) + ' de ' + fmtR$(tm) + ' (' + fP(tr/tm*100) + ')' + (parcial ? ' — mês parcial' : '') + '. Unidade mais distante da meta: ' + pior[0] + ' (' + pior[3] + ').');
+      if(tr < tm) c.acoes.push({acao:'Plano de recuperação concentrado em ' + pior[0] + ' (maior distância da meta), com acompanhamento semanal do ritmo necessário.', resp:'Gerência administrativa + gerente da unidade', prazo:'Reunião semanal', ind:'Atingimento do grupo ≥ 100%'});
+      else c.fortes.push('Grupo acima da meta de faturamento.');
+    }
+    const inadLoja = lojas.filter(x=>x.a.inad != null).map(x=>{ let p = null; for(let i = mi - 1; i >= 0; i--){ const v = anLojaMes(x.l, i).inad; if(v != null){ p = v; break; } } return {l:x.l, v:x.a.inad, p}; });
+    if(inadLoja.length){
+      const tv = anSum(inadLoja.map(x=>x.v)), tp = anSum(inadLoja.filter(x=>x.p != null).map(x=>x.p));
+      c.tab.rows.push(['Inadimplência (saldo, grupo)', fmtR$(tv), tp ? 'mês anterior ' + fmtR$(tp) : '—', tp ? fVar((tv - tp)/tp*100) : '—', '']);
+      const maior = inadLoja.slice().sort((x,y)=>y.v - x.v)[0];
+      c.diag.push('Saldo de inadimplência do grupo: ' + fmtR$(tv) + (tp ? ' (' + fVar((tv - tp)/tp*100) + ' frente ao mês anterior)' : '') + '; maior saldo: ' + maior.l + ' (' + fmtR$(maior.v) + ').');
+      if(tp && tv > tp * 1.05){ c.status = anPior(c.status === 'info' ? 'ok' : c.status, 'at'); c.acoes.push({acao:'Rodar a régua de cobrança por faixa de atraso (aging) nos maiores saldos, começando por ' + maior.l + ', e bloquear nova locação para reincidentes sem acordo.', resp:'Financeiro/Cobrança', prazo:'Semana corrente', ind:'Saldo do grupo ≤ ' + fmtR$(tp)}); c.refs.push('Gestão financeira: aging, régua de cobrança e política de crédito.'); }
+    }
+    c.refs.push('Controle de metas: run rate semanal.');
+    if(!c.acoes.length) c.acoes.push({acao:'Manter o acompanhamento semanal de faturamento e inadimplência e revisar a meta do próximo mês com base no histórico.', resp:'Gerência administrativa', prazo:'Mensal', ind:'Atingimento ≥ 100% e saldo estável'});
+    if(!c.fortes.length) c.fortes.push('—');
+    if(c.tab.rows.length) out.push(c);
+  }
+  // Comercial
+  {
+    const c = {id:'pl_area_com', titulo:'Comercial', area:'area', status:'info', tab:{head:['Loja','Oportunidades','Conversão','Média histórica de conversão','Ticket médio','Média histórica de ticket'], rows:[]}, diag:[], acoes:[], fortes:[], refs:[]};
+    lojas.forEach(x=>{ if(x.a.oport == null && x.a.conv == null) return;
+      c.tab.rows.push([x.l, x.a.oport != null ? fmtInt(x.a.oport) : '—', fP(x.a.conv), fP(anAvg(x.hs.map(h=>h.conv))), x.a.ticket != null ? fmtR$(x.a.ticket) : '—', x.hs.some(h=>h.ticket) ? fmtR$(anAvg(x.hs.map(h=>h.ticket))) : '—']); });
+    const comp = lojas.filter(x=>x.a.conv != null && anAvg(x.hs.map(h=>h.conv)) != null).map(x=>({l:x.l, d:x.a.conv - anAvg(x.hs.map(h=>h.conv))}));
+    if(comp.length){
+      const pior = comp.slice().sort((a,b)=>a.d - b.d)[0], melhor = comp.slice().sort((a,b)=>b.d - a.d)[0];
+      c.diag.push('Conversão por loja frente à média própria: ' + comp.map(x=>x.l + ' ' + fPP(x.d)).join(' · ') + '.');
+      if(pior.d <= -2){ c.status = 'at'; c.acoes.push({acao:'Replicar em ' + pior.l + ' as práticas de funil de ' + melhor.l + ' (' + (melhor.d >= 0 ? 'conversão acima da própria média' : 'menor queda do grupo') + '): cadência de follow-up e tratamento de propostas abertas.', resp:'Gerência comercial', prazo:'Próxima reunião de gerentes', ind:'Conversão de ' + pior.l + ' na média própria'}); }
+      else c.status = 'ok';
+    }
+    const ps = anPlanoVendedores(mi);
+    const crit = ps.filter(p=>p.status !== 'ok');
+    if(ps.length){
+      c.diag.push(crit.length + ' de ' + ps.length + ' vendedores com ponto de atenção individual (ver "Por vendedor").');
+      const vals = Object.keys(SELLERS[m] || {}).map(n=>anSellerMes(n, mi)).filter(x=>x && x.valor > 0).map(x=>x.valor).sort((a,b)=>b-a);
+      if(vals.length >= 4){ const t3 = anSum(vals.slice(0,3)) / anSum(vals) * 100; if(t3 >= 60){ c.diag.push('Os 3 maiores vendedores respondem por ' + fP(t3) + ' do valor fechado.'); c.acoes.push({acao:'Reduzir a dependência de poucos nomes: metas individuais de conversão e plano de desenvolvimento para os vendedores abaixo da mediana.', resp:'Gerência comercial + RH', prazo:'30 dias', ind:'Concentração dos 3 maiores < 60%'}); c.refs.push('Gestão de pessoas: desenvolvimento e redução de risco de concentração.'); } }
+    }
+    const ml = anMotivosPorLoja(m), tops = Object.keys(ml).map(l=>l + ': "' + ml[l].top[0] + '"');
+    if(tops.length) c.diag.push('Maior motivo de perda por loja — ' + tops.join(' · ') + '.');
+    c.refs.push('Gestão comercial: análise de funil, conversão e coaching.');
+    if(!c.acoes.length) c.acoes.push({acao:'Manter a rotina semanal de funil por loja e vendedor; usar a conversão semanal para antecipar quedas.', resp:'Gerência comercial', prazo:'Semanal', ind:'Conversão ≥ média própria'});
+    c.fortes.push(comp.filter(x=>x.d >= 2).map(x=>x.l + ' com conversão ' + fPP(x.d) + ' acima da própria média').join('; ') || '—');
+    if(c.tab.rows.length) out.push(c);
+  }
+  // Operacional
+  {
+    const c = {id:'pl_area_op', titulo:'Operacional', area:'area', status:'info', tab:{head:['Loja','Ocupação (leve)','Média histórica','Variação','Máquinas em manutenção','Meta'], rows:[]}, diag:[], acoes:[], fortes:[], refs:[]};
+    const idxMeta = (OP.metaMaquinasMeses || []).indexOf(m);
+    AN_LOJAS.forEach(l=>{
+      const oc = anNum(((OP.fleetOccupancy || {})[l] || [])[mi]); const mr = anNum(((OP.manutReal || {})[l] || [])[mi]);
+      if(oc == null && mr == null) return;
+      const h = anAvg(H.map(i=>anNum(((OP.fleetOccupancy || {})[l] || [])[i])));
+      const meta = idxMeta >= 0 && OP.metaMaquinas && OP.metaMaquinas[l] ? anNum(OP.metaMaquinas[l][idxMeta]) : null;
+      c.tab.rows.push([l, fP(oc), fP(h), h != null && oc != null ? fPP(oc - h) : '—', mr != null ? fmtInt(mr) : '—', meta != null ? fmtInt(meta) : '—']);
+      if(h != null && oc != null && oc - h <= -3){ c.status = anPior(c.status === 'info' ? 'ok' : c.status, 'at'); c.diag.push(l + ': ocupação ' + fP(oc) + ' (' + fPP(oc - h) + ' vs. média própria).'); c.acoes.push({acao:'Plano de giro de frota em ' + l + ': máquinas paradas por categoria, remanejamento entre lojas e priorização do que está em manutenção.', resp:'Gerente operacional + gerente da loja', prazo:'7 dias', ind:'Ocupação ≥ ' + fP(h)}); }
+      if(meta != null && mr != null && mr > meta){ c.status = anPior(c.status === 'info' ? 'ok' : c.status, 'at'); c.diag.push(l + ': ' + fmtInt(mr) + ' máquinas em manutenção, ' + fmtInt(mr - meta) + ' acima da meta (' + fmtInt(meta) + ').'); c.acoes.push({acao:'Fila de liberação das ' + fmtInt(mr - meta) + ' máquinas excedentes em ' + l + ', priorizando as de maior demanda; checar peças e prazo de fornecedor.', resp:'Oficina/Operacional', prazo:'Semanal', ind:'Máquinas em manutenção ≤ ' + fmtInt(meta)}); }
+    });
+    const os = OP.osOpened || [], mt = OP.maintenance || [];
+    const osA = anNum(os[mi]), osH = anAvg(H.map(i=>anNum(os[i])));
+    if(osA != null && osH){ const d = anRel(osA, osH); c.tab.rows.push(['Ordens de serviço abertas (grupo)', fmtInt(osA), fmtInt(Math.round(osH)), fVar(d), '', '']); if(!parcial && d >= 15){ c.status = anPior(c.status === 'info' ? 'ok' : c.status, 'at'); c.diag.push('Ordens de serviço ' + fVar(d) + ' acima da média histórica (' + fmtInt(osA) + ' contra ' + fmtInt(Math.round(osH)) + ').'); c.acoes.push({acao:'Análise de Pareto das OS por modelo/defeito para atacar a causa recorrente e reforçar a manutenção preventiva dos modelos mais frequentes.', resp:'Oficina/Operacional', prazo:'15 dias', ind:'OS ≤ média histórica'}); c.refs.push('Gestão de manutenção: Pareto de falhas e manutenção preventiva (TPM).'); } }
+    c.refs.push('Gestão de ativos de locação: utilização e giro da frota.');
+    if(c.status === 'info' && c.tab.rows.length) c.status = 'ok';
+    if(!c.diag.length) c.diag.push('Operação dentro do histórico próprio e das metas de manutenção.');
+    if(!c.acoes.length) c.acoes.push({acao:'Manter a rotina de preventivas e o acompanhamento semanal de ocupação e máquinas em manutenção.', resp:'Operacional', prazo:'Semanal', ind:'Ocupação ≥ média; manutenção ≤ meta'});
+    c.fortes.push('—');
+    if(c.tab.rows.length) out.push(c);
+  }
+  out.forEach(c=>{ c.refs = Array.from(new Set(c.refs)); });
+  return out;
+}
+
+function anCardPlano(c){
+  const t = c.tab && c.tab.rows.length ? '<div style="overflow-x:auto;margin-bottom:10px;"><table class="an-tab"><thead><tr>' + c.tab.head.map(h=>'<th>' + anEsc(h) + '</th>').join('') + '</tr></thead><tbody>'
+    + c.tab.rows.map(r=>'<tr>' + r.map((x,i)=>'<td' + (i ? ' style="text-align:right;"' : '') + '>' + anEsc(x) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' : '';
+  const fortes = c.fortes.filter(x=>x && x !== '—');
+  const ac = '<div style="overflow-x:auto;"><table class="an-tab"><thead><tr><th style="text-align:left;">Ação</th><th style="text-align:left;">Responsável</th><th style="text-align:left;">Prazo</th><th style="text-align:left;">Indicador de sucesso</th></tr></thead><tbody>'
+    + c.acoes.map(a=>'<tr><td style="text-align:left;white-space:normal;">' + anEsc(a.acao) + '</td><td style="text-align:left;white-space:normal;">' + anEsc(a.resp) + '</td><td style="text-align:left;white-space:normal;">' + anEsc(a.prazo) + '</td><td style="text-align:left;white-space:normal;">' + anEsc(a.ind) + '</td></tr>').join('') + '</tbody></table></div>';
+  return '<div class="panel an-bloco" id="' + c.id + '"><h2>' + anEsc(c.titulo) + ' <span class="an-sel" style="color:' + AN_COR[c.status] + ';border-color:' + AN_COR[c.status] + ';">' + AN_ROTULO[c.status] + '</span></h2>'
+    + t
+    + '<div class="an-grid">' + anListaHtml('Diagnóstico (causa provável)', c.diag, 'var(--red)') + anListaHtml('Pontos fortes', fortes.length ? fortes : ['Sem destaque acima da referência neste mês.'], 'var(--green)') + '</div>'
+    + '<div class="an-col" style="margin-top:12px;"><h4 style="color:var(--amber);">Plano de ação</h4></div>' + ac
+    + (c.refs && c.refs.length ? '<div class="desc" style="margin:10px 0 0;"><b>Referência de gestão aplicada:</b> ' + c.refs.map(anEsc).join(' ') + '</div>' : '')
+    + '</div>';
+}
+function anPlanoHtml(mi){
+  let html = '';
+  const secoes = [['loja', 'Plano de ação por loja', 'Resultado do mês × meta × histórico próprio da loja (últimos 6 meses fechados), decomposto em oportunidades, conversão, ticket médio, ocupação e inadimplência.', anPlanoLojas, 'comercial'],
+                  ['vendedor', 'Plano de ação por vendedor', 'Cada vendedor comparado ao próprio histórico e à mediana dos pares da mesma loja (ou do grupo), com a tendência de conversão semana a semana. Ordenado por gravidade e impacto estimado.', anPlanoVendedores, 'comercial'],
+                  ['area', 'Plano de ação por área', 'Visão consolidada de Financeiro, Comercial e Operacional, ligando o diagnóstico de cada área às causas das lojas e dos vendedores.', anPlanoAreas, null]];
+  secoes.forEach(([k, tit, desc, fn, aba])=>{
+    if(aba && !podeVer(aba)) return;
+    let cards = []; try { cards = fn(mi); } catch(e){ console.error('Plano (' + k + '):', e); }
+    if(k === 'area') cards = cards.filter(c=> podeVer(c.id === 'pl_area_fin' ? 'financeiro' : c.id === 'pl_area_com' ? 'comercial' : 'operacional'));
+    if(!cards.length) return;
+    html += '<div class="an-secao" id="plano_' + k + '"><h3 style="margin:22px 0 4px;font-size:15px;">' + tit + '</h3><div class="desc" style="margin-bottom:10px;">' + desc + '</div>' + cards.map(anCardPlano).join('') + '</div>';
+  });
+  if(html) html = '<div class="desc" style="margin-top:18px;"><b>Como ler o plano:</b> as causas são identificadas comparando cada fator com o histórico próprio e com os pares; o impacto em R$ é uma estimativa (mantendo os demais fatores constantes) e serve para priorizar, não como previsão. As referências são métodos de gestão aplicados, não benchmarks de mercado. Confirme as causas com o gerente antes de agir.</div>' + html;
+  return html;
+}
+
 function anEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function anGerar(){
   const mi = parseInt(sel.value);
@@ -2933,7 +3425,13 @@ function renderAnalise(){
   const cnt = {ok:0, at:0, cr:0, info:0}; blocos.forEach(b=>cnt[b.status]++);
   const criticos = blocos.filter(b=>b.status === 'cr'), atencao = blocos.filter(b=>b.status === 'at'), verdes = blocos.filter(b=>b.status === 'ok');
   const acoes = [];
-  criticos.concat(atencao).forEach(b=>b.acoes.filter(a=>!/^(Manter|Reconhecer|Acompanhar)/.test(a)).slice(0, 2).forEach(a=>{ if(acoes.length < 8) acoes.push({b, a}); }));
+  let planoTop = [];
+  try {
+    const pl = [].concat(anPlanoLojas(mi), anPlanoVendedores(mi), anPlanoAreas(mi)).filter(c=>c.status === 'cr' || c.status === 'at');
+    pl.sort((x,y)=> anRank[y.status] - anRank[x.status] || (y.gap||0) - (x.gap||0));
+    pl.forEach(c=>{ const a = c.acoes[0]; if(a && planoTop.length < 8) planoTop.push({t:c.titulo, a:a.acao + ' (' + a.resp + ' · ' + a.prazo + ')'}); });
+  } catch(e){ console.error('Resumo do plano:', e); }
+  criticos.concat(atencao).forEach(b=>b.acoes.filter(a=>!/^(Manter|Reconhecer|Acompanhar)/.test(a)).slice(0, 2).forEach(a=>{ if(!planoTop.length && acoes.length < 8) acoes.push({b, a}); }));
   const hoje = new Date();
   let html = '<div class="panel" id="anResumo">'
     + '<h2>Resumo executivo — ' + anEsc(mes) + (PARTIAL[mes] ? ' <span class="badge partial">parcial</span>' : '') + '</h2>'
@@ -2943,8 +3441,10 @@ function renderAnalise(){
     + anListaHtml('Pontos de atenção prioritários', criticos.concat(atencao).slice(0, 6).map(b=>b.titulo + ' — ' + (b.melhorias[0] || '')), 'var(--red)')
     + anListaHtml('Principais pontos fortes', verdes.concat(atencao, criticos).filter(b=>b.fortes.length && !/^Nenhum|^Sem /.test(b.fortes[0])).slice(0, 6).map(b=>b.titulo + ' — ' + b.fortes[0]), 'var(--green)')
     + '</div>'
-    + (acoes.length ? '<div class="an-col" style="margin-top:12px;"><h4 style="color:var(--amber);">Plano de ação sugerido para a reunião</h4><ol>' + acoes.map(x=>'<li><b>' + anEsc(x.b.titulo) + ':</b> ' + anEsc(x.a) + '</li>').join('') + '</ol></div>' : '<div class="desc" style="margin-top:12px;">Nenhum indicador em atenção ou crítico neste mês.</div>')
+    + (planoTop.length ? '<div class="an-col" style="margin-top:12px;"><h4 style="color:var(--amber);">Prioridades para a reunião (por loja, vendedor e área)</h4><ol>' + planoTop.map(x=>'<li><b>' + anEsc(x.t) + ':</b> ' + anEsc(x.a) + '</li>').join('') + '</ol></div>' : acoes.length ? '<div class="an-col" style="margin-top:12px;"><h4 style="color:var(--amber);">Plano de ação sugerido para a reunião</h4><ol>' + acoes.map(x=>'<li><b>' + anEsc(x.b.titulo) + ':</b> ' + anEsc(x.a) + '</li>').join('') + '</ol></div>' : '<div class="desc" style="margin-top:12px;">Nenhum indicador em atenção ou crítico neste mês.</div>')
     + '</div>';
+  try { html += anPlanoHtml(mi); } catch(e){ console.error('Plano individualizado:', e); }
+  html += '<h3 style="margin:26px 0 4px;font-size:15px;">Análise por indicador</h3><div class="desc" style="margin-bottom:10px;">Leitura de cada gráfico do painel contra a meta e o histórico.</div>';
   blocos.forEach(b=>{
     html += '<div class="panel an-bloco" id="' + b.id + '">'
       + '<h2>' + anEsc(b.titulo) + ' <span class="an-sel" style="color:' + AN_COR[b.status] + ';border-color:' + AN_COR[b.status] + ';">' + AN_ROTULO[b.status] + '</span></h2>'
