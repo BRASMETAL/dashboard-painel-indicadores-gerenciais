@@ -311,11 +311,11 @@
     <div class="desc">Meta financeira semanal (mesma da planilha) comparada ao valor em inadimplência apurado na semana, por loja. Os valores de inadimplência da planilha parecem ser saldo acumulado, não só o gerado na semana — o crescimento ao longo dos meses é consistente com isso; vale confirmar a leitura antes de usar em decisão.</div>
     <div id="notaInadimplencia" style="font-size:11px;color:var(--amber);margin-bottom:6px;"></div>
     <div class="chart-wrap" id="chartInadimplencia" style="margin-bottom:14px;"></div>
-    <table id="tableInadimplencia">
+    <div style="overflow-x:auto;"><table id="tableInadimplencia">
       <thead><tr id="theadInadimplencia"><th style="text-align:left;">Semana</th></tr></thead>
       <tbody></tbody>
       <tfoot></tfoot>
-    </table>
+    </table></div>
   </div>
   <div class="panel">
     <h2>Resumo mensal — financeiro</h2>
@@ -1201,8 +1201,9 @@ function renderInadimplencia(mi){
     if(selectedWeek) p.push('semana: ' + (filterSemana.options[filterSemana.selectedIndex]||{}).text);
     nota.textContent = p.length ? 'Filtros aplicados — ' + p.join(' · ') : '';
   }
+  // tabela com as semanas na horizontal (mesmo sentido do gráfico) e uma linha por loja
   document.getElementById('theadInadimplencia').innerHTML =
-    '<th style="text-align:left;">Semana</th>' + WEEK_STORES_FIN.map(s=>`<th>${s}</th>`).join('');
+    '<th style="text-align:left;">Loja</th>' + labels.map(l=>`<th style="border-left:1px solid var(--line);">${l}</th>`).join('') + '<th style="border-left:1px solid var(--line);">Meta financeira semanal</th>';
   const series = WEEK_STORES_FIN.map(store=>{
     const byLabel = {};
     ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).forEach(w=> byLabel[w.label]=w.value);
@@ -1215,17 +1216,16 @@ function renderInadimplencia(mi){
   }
 
   const tbody = document.querySelector('#tableInadimplencia tbody');
-  tbody.innerHTML = labels.map((l,li)=>{
-    const cellsHtml = WEEK_STORES_FIN.map(store=>{
-      const w = ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).find(x=>x.label===l);
+  tbody.innerHTML = WEEK_STORES_FIN.map((store,si)=>{
+    const dados = ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]);
+    const cellsHtml = labels.map(l=>{
+      const w = dados.find(x=>x.label===l);
       return `<td style="border-left:1px solid var(--line);">${w&&w.value!=null? fmtR$(w.value) : '—'}</td>`;
     }).join('');
-    return `<tr style="background:${li%2? '#141c2b':'#161f30'};"><td>${l}</td>${cellsHtml}</tr>`;
+    const meta = ((WEEKLY_REVENUE[store]||{})[m]||{}).media_semana;
+    return `<tr style="background:${si%2? '#141c2b':'#161f30'};"><td style="color:${unitColors[store]||'inherit'};font-weight:600;white-space:nowrap;">${store}</td>${cellsHtml}<td style="border-left:1px solid var(--line);color:var(--ink-dim);">${meta? fmtR$(meta) : '—'}</td></tr>`;
   }).join('');
-
-  const tfoot = document.querySelector('#tableInadimplencia tfoot');
-  const mediaRow = WEEK_STORES_FIN.map(store=> `<td>${fmtR$(((WEEKLY_REVENUE[store]||{})[m]||{}).media_semana)}</td>`).join('');
-  tfoot.innerHTML = `<tr style="color:var(--ink-dim);"><td>Meta financeira semanal</td>${mediaRow}</tr>`;
+  document.querySelector('#tableInadimplencia tfoot').innerHTML = '';
 }
 
 function renderTableFin(){
