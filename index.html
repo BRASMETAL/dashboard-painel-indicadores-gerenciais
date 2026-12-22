@@ -1187,11 +1187,17 @@ function renderInadimplencia(mi){
   const m = MONTHS[mi];
   // loja efetiva: filtro de loja; se só há vendedor, vale a loja dele (inadimplência é apurada por loja)
   const lojaEf = selectedStore || (selectedSeller ? sellerLoja(selectedSeller) : '');
-  const WEEK_STORES_FIN = !lojaEf ? ["Serra","Vila Velha","Guarapari (leve)","Guarapari (pesada)"]
-    : (lojaEf==='Guarapari' ? ["Guarapari (leve)","Guarapari (pesada)"] : [lojaEf]);
+  // A planilha traz um único saldo de inadimplência para a matriz (MATRIZ**): é o acumulado total de
+  // Guarapari (leve + pesada). Por isso Guarapari aparece como UMA série, lida da chave "Guarapari (leve)".
+  const WEEK_STORES_FIN = !lojaEf ? ["Serra","Vila Velha","Guarapari"] : [lojaEf];
+  const inadKey = st => st === 'Guarapari' ? 'Guarapari (leve)' : st;
+  const nomeSerie = st => st === 'Guarapari' ? 'Guarapari (leve + pesada)' : st;
+  const corSerie = st => unitColors[st === 'Guarapari' ? 'Guarapari (leve)' : st];
+  const metaSemana = st => (st === 'Guarapari' ? ['Guarapari (leve)','Guarapari (pesada)'] : [st])
+    .reduce((a,u)=> a + (((WEEKLY_REVENUE[u]||{})[m]||{}).media_semana || 0), 0);
   let labels = [];
   WEEK_STORES_FIN.forEach(store=>{
-    ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
+    ((WEEKLY_INADIMPLENCIA[inadKey(store)]||{})[m]||[]).forEach(w=>{ if(weekOk(w.label) && !labels.includes(w.label)) labels.push(w.label); });
   });
   labels.sort((a,b)=> weekStart(a)-weekStart(b));
   const nota = document.getElementById('notaInadimplencia');
@@ -1206,8 +1212,8 @@ function renderInadimplencia(mi){
     '<th style="text-align:left;">Loja</th>' + labels.map(l=>`<th style="border-left:1px solid var(--line);">${l}</th>`).join('') + '<th style="border-left:1px solid var(--line);">Meta financeira semanal</th>';
   const series = WEEK_STORES_FIN.map(store=>{
     const byLabel = {};
-    ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]).forEach(w=> byLabel[w.label]=w.value);
-    return {name:store, color:unitColors[store], values: labels.map(l=>byLabel[l]!=null?byLabel[l]:null)};
+    ((WEEKLY_INADIMPLENCIA[inadKey(store)]||{})[m]||[]).forEach(w=> byLabel[w.label]=w.value);
+    return {name:nomeSerie(store), color:corSerie(store), values: labels.map(l=>byLabel[l]!=null?byLabel[l]:null)};
   });
   if(!labels.length){
     document.getElementById('chartInadimplencia').innerHTML = '<div style="color:var(--ink-dim);font-size:12px;padding:20px 0;">Sem dados de inadimplência para o período selecionado.</div>';
@@ -1217,13 +1223,13 @@ function renderInadimplencia(mi){
 
   const tbody = document.querySelector('#tableInadimplencia tbody');
   tbody.innerHTML = WEEK_STORES_FIN.map((store,si)=>{
-    const dados = ((WEEKLY_INADIMPLENCIA[store]||{})[m]||[]);
+    const dados = ((WEEKLY_INADIMPLENCIA[inadKey(store)]||{})[m]||[]);
     const cellsHtml = labels.map(l=>{
       const w = dados.find(x=>x.label===l);
       return `<td style="border-left:1px solid var(--line);">${w&&w.value!=null? fmtR$(w.value) : '—'}</td>`;
     }).join('');
-    const meta = ((WEEKLY_REVENUE[store]||{})[m]||{}).media_semana;
-    return `<tr style="background:${si%2? '#141c2b':'#161f30'};"><td style="color:${unitColors[store]||'inherit'};font-weight:600;white-space:nowrap;">${store}</td>${cellsHtml}<td style="border-left:1px solid var(--line);color:var(--ink-dim);">${meta? fmtR$(meta) : '—'}</td></tr>`;
+    const meta = metaSemana(store);
+    return `<tr style="background:${si%2? '#141c2b':'#161f30'};"><td style="color:${corSerie(store)||'inherit'};font-weight:600;white-space:nowrap;">${nomeSerie(store)}</td>${cellsHtml}<td style="border-left:1px solid var(--line);color:var(--ink-dim);">${meta? fmtR$(meta) : '—'}</td></tr>`;
   }).join('');
   document.querySelector('#tableInadimplencia tfoot').innerHTML = '';
 }
